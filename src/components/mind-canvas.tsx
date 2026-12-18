@@ -96,6 +96,10 @@ export default function MindCanvas({
   const { graph, selectedId, select, highlights, focusRequest } = useMind();
   const fg = useRef<ForceGraphMethods<GNode, GLink> | undefined>(undefined);
   const [cache] = useState(() => new NodeCache());
+  // Canvas can't resolve CSS variables, so read the real font stack once.
+  const [fontFamily] = useState(() =>
+    typeof document === "undefined" ? "system-ui, sans-serif" : getComputedStyle(document.body).fontFamily,
+  );
   const [hoverId, setHoverId] = useState<string | null>(null);
   const didFit = useRef(false);
 
@@ -131,17 +135,22 @@ export default function MindCanvas({
   useEffect(() => {
     const g = fg.current;
     if (!g) return;
-    (g.d3Force("charge") as unknown as { strength: (n: number) => void } | undefined)?.strength(-140);
-    (g.d3Force("link") as unknown as { distance: (n: number) => void } | undefined)?.distance(70);
+    (g.d3Force("charge") as unknown as { strength: (n: number) => void } | undefined)?.strength(-260);
+    (g.d3Force("link") as unknown as { distance: (n: number) => void } | undefined)?.distance(95);
   }, []);
 
   useEffect(() => {
     if (!focusRequest) return;
     const node = cache.get(focusRequest.id);
     if (node?.x !== undefined && node.y !== undefined) {
-      fg.current?.centerAt(node.x, node.y, 700);
-      fg.current?.zoom(2.4, 700);
+      const k = 2.2;
+      // Shift right so the node sits left of the inspector panel (~20rem wide).
+      const offset = width > 640 ? 160 / k : 0;
+      fg.current?.centerAt(node.x + offset, node.y, 700);
+      fg.current?.zoom(k, 700);
     }
+    // Only when a focus is requested, not on resize.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest, cache]);
 
   useEffect(() => {
@@ -246,7 +255,7 @@ export default function MindCanvas({
           (focusSet?.has(node.id) ?? false);
         if (showLabel && !dimmed) {
           const fontSize = 11 / scale;
-          ctx.font = `${isSelected ? 600 : 500} ${fontSize}px var(--font-geist-sans), system-ui, sans-serif`;
+          ctx.font = `${isSelected ? 600 : 500} ${fontSize}px ${fontFamily}`;
           ctx.textAlign = "center";
           ctx.textBaseline = "top";
           const text = node.label.length > 28 ? `${node.label.slice(0, 27)}…` : node.label;
