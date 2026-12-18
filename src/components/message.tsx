@@ -1,0 +1,309 @@
+"use client";
+
+import { memo, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { isToolUIPart, getToolName } from "ai";
+import {
+  AlertTriangle,
+  Brain,
+  Check,
+  ChevronDown,
+  Copy,
+  Globe,
+  Loader2,
+  Network,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Unlink,
+  PencilLine,
+} from "lucide-react";
+import type { MindUIMessage } from "@/lib/ai/agent";
+import { useMind } from "./mind-provider";
+
+type Part = MindUIMessage["parts"][number];
+
+const Markdown = memo(function Markdown({ text }: { text: string }) {
+  return (
+    <div className="prose-mind">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        components={{
+          a: ({ href, children }) => (
+            <a href={href} target="_blank" rel="noreferrer noopener">
+              {children}
+            </a>
+          ),
+        }}
+      >
+        {text}
+      </ReactMarkdown>
+    </div>
+  );
+});
+
+function NodeChip({ id, label }: { id?: string; label: string }) {
+  const { focus, graph } = useMind();
+  const exists = id && graph.nodes.some((n) => n.id === id);
+  return (
+    <button
+      type="button"
+      disabled={!exists}
+      onClick={() => id && focus(id)}
+      className="rounded-md bg-white/5 px-1.5 py-0.5 text-[11px] text-ink-200 transition enabled:hover:bg-glow-violet/20 enabled:hover:text-white disabled:cursor-default disabled:opacity-60"
+    >
+      {label}
+    </button>
+  );
+}
+
+interface ToolView {
+  icon: React.ReactNode;
+  running: string;
+  done: string;
+  chips?: Array<{ id?: string; label: string }>;
+  details?: React.ReactNode;
+}
+
+function describeTool(name: string, input: Record<string, unknown> | undefined, output: Record<string, unknown> | undefined): ToolView {
+  const i = input ?? {};
+  const o = output ?? {};
+  switch (name) {
+    case "recall": {
+      const memories = (o.memories as Array<{ id: string; label: string }>) ?? [];
+      return {
+        icon: <Brain className="size-3.5" />,
+        running: `Searching memory for “${String(i.query ?? "")}”`,
+        done: memories.length ? `Recalled ${memories.length} ${memories.length === 1 ? "memory" : "memories"}` : `Nothing in memory about “${String(i.query ?? "")}”`,
+        chips: memories.map((m) => ({ id: m.id, label: m.label })),
+      };
+    }
+    case "remember": {
+      const nodes = (o.nodes as Array<{ id: string; label: string; status: string }>) ?? [];
+      const links = (o.links as Array<{ from: string; relation: string; to: string }>) ?? [];
+      const created = nodes.filter((n) => n.status === "created").length;
+      const updated = nodes.length - created;
+      const bits = [
+        created && `${created} new`,
+        updated && `${updated} updated`,
+        links.length && `${links.length} ${links.length === 1 ? "link" : "links"}`,
+      ].filter(Boolean);
+      return {
+        icon: <Sparkles className="size-3.5" />,
+        running: "Saving to memory",
+        done: `Saved to memory${bits.length ? ` · ${bits.join(", ")}` : ""}`,
+        chips: nodes.map((n) => ({ id: n.id, label: n.label })),
+        details: links.length ? (
+          <ul className="mt-1.5 space-y-0.5 text-[11px] text-ink-300">
+            {links.map((l, k) => (
+              <li key={k}>
+                {l.from} <span className="italic text-ink-400">{l.relation.replace(/_/g, " ")}</span> {l.to}
+              </li>
+            ))}
+          </ul>
+        ) : null,
+      };
+    }
+    case "explore": {
+      const nodes = (o.nodes as Array<{ id: string; label: string }>) ?? [];
+      return {
+        icon: <Network className="size-3.5" />,
+        running: `Exploring around “${String(i.label ?? "")}”`,
+        done: `Explored “${String(i.label ?? "")}” · ${nodes.length} nodes`,
+        chips: nodes.slice(0, 12).map((n) => ({ id: n.id, label: n.label })),
+      };
+    }
+    case "updateMemory": {
+      const nodes = (o.nodes as Array<{ id: string; label: string }>) ?? [];
+      return {
+        icon: <PencilLine className="size-3.5" />,
+        running: `Updating “${String(i.label ?? "")}”`,
+        done: `Updated memory`,
+        chips: nodes.map((n) => ({ id: n.id, label: n.label })),
+      };
+    }
+    case "forget":
+      return {
+        icon: <Trash2 className="size-3.5" />,
+        running: `Forgetting “${String(i.label ?? "")}”`,
+        done: `Forgot “${String((o.forgotten as { label?: string })?.label ?? i.label ?? "")}”`,
+      };
+    case "unlink":
+      return {
+        icon: <Unlink className="size-3.5" />,
+        running: `Unlinking ${String(i.from ?? "")} and ${String(i.to ?? "")}`,
+        done: `Removed ${Number(o.removed ?? 0)} link(s) between ${String(i.from ?? "")} and ${String(i.to ?? "")}`,
+      };
+    case "webSearch": {
+      const results = (o.results as Array<{ title: string; url: string }>) ?? [];
+      return {
+        icon: <Globe className="size-3.5" />,
+        running: `Searching the web for “${String(i.query ?? "")}”`,
+        done: `Searched the web · ${results.length} results`,
+        details: results.length ? (
+          <ul className="mt-1.5 space-y-0.5 text-[11px]">
+            {results.map((r) => (
+              <li key={r.url} className="truncate">
+                <a href={r.url} target="_blank" rel="noreferrer noopener" className="text-glow-cyan hover:underline">
+                  {r.title || r.url}
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : null,
+      };
+    }
+    default:
+      return { icon: <Sparkles className="size-3.5" />, running: `Running ${name}`, done: `Ran ${name}` };
+  }
+}
+
+function ToolPart({ part }: { part: Extract<Part, { toolCallId: string }> }) {
+  const [open, setOpen] = useState(false);
+  const name = getToolName(part);
+  const input = (part.input ?? undefined) as Record<string, unknown> | undefined;
+  const output = part.state === "output-available" ? (part.output as Record<string, unknown>) : undefined;
+  const view = describeTool(name, input, output);
+  const running = part.state === "input-streaming" || part.state === "input-available";
+  const failed = part.state === "output-error" || Boolean(output?.error);
+  const hasMore = Boolean((view.chips && view.chips.length) || view.details || failed);
+
+  return (
+    <div className="my-2 animate-fade-in">
+      <button
+        type="button"
+        onClick={() => hasMore && setOpen((v) => !v)}
+        aria-expanded={open}
+        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition ${
+          failed
+            ? "border-rose-500/30 bg-rose-500/10 text-rose-200"
+            : "border-glow-violet/25 bg-glow-violet/10 text-ink-100 hover:border-glow-violet/50"
+        }`}
+      >
+        {running ? <Loader2 className="size-3.5 animate-spin" /> : failed ? <AlertTriangle className="size-3.5" /> : view.icon}
+        <span className="truncate">{running ? `${view.running}…` : failed ? `${view.done} (problem)` : view.done}</span>
+        {hasMore && !running && <ChevronDown className={`size-3 shrink-0 transition ${open ? "rotate-180" : ""}`} />}
+      </button>
+      {open && !running && (
+        <div className="ml-2 mt-1.5 border-l border-white/10 pl-3 animate-fade-in">
+          {view.chips && view.chips.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {view.chips.map((c, k) => (
+                <NodeChip key={`${c.id}-${k}`} id={c.id} label={c.label} />
+              ))}
+            </div>
+          )}
+          {view.details}
+          {failed && (
+            <p className="mt-1 text-[11px] text-rose-300">
+              {part.state === "output-error" ? part.errorText : String(output?.error)}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RecalledRow({ ids }: { ids: string[] }) {
+  const { graph } = useMind();
+  const nodes = ids.map((id) => graph.nodes.find((n) => n.id === id)).filter(Boolean);
+  if (nodes.length === 0) return null;
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1 text-[11px] text-ink-400">
+      <Brain className="size-3" aria-hidden />
+      <span className="mr-0.5">Used memories:</span>
+      {nodes.slice(0, 8).map((n) => (
+        <NodeChip key={n!.id} id={n!.id} label={n!.label} />
+      ))}
+    </div>
+  );
+}
+
+export const Message = memo(function Message({
+  message,
+  isLast,
+  streaming,
+  onRegenerate,
+}: {
+  message: MindUIMessage;
+  isLast: boolean;
+  streaming: boolean;
+  onRegenerate?: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const text = message.parts
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("\n\n")
+    .trim();
+
+  if (message.role === "user") {
+    return (
+      <div className="flex justify-end animate-fade-in">
+        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-gradient-to-br from-glow-violet/25 to-glow-violet/10 px-4 py-2.5 text-[0.95rem] leading-relaxed text-white ring-1 ring-inset ring-glow-violet/25">
+          {text}
+        </div>
+      </div>
+    );
+  }
+
+  const isEmpty = message.parts.every((p) => p.type === "step-start" || (p.type === "text" && !p.text));
+
+  return (
+    <div className="group flex gap-3 animate-fade-in">
+      <div className="mt-1 size-7 shrink-0 rounded-full orb" aria-hidden />
+      <div className="min-w-0 flex-1">
+        {message.parts.map((part, k) => {
+          if (part.type === "text") return part.text ? <Markdown key={k} text={part.text} /> : null;
+          if (part.type === "reasoning" && part.text) {
+            return (
+              <details key={k} className="my-1.5 text-xs text-ink-400">
+                <summary className="cursor-pointer select-none hover:text-ink-200">Thinking</summary>
+                <p className="mt-1 whitespace-pre-wrap border-l border-white/10 pl-3">{part.text}</p>
+              </details>
+            );
+          }
+          if (isToolUIPart(part)) return <ToolPart key={part.toolCallId} part={part} />;
+          return null;
+        })}
+        {isEmpty && streaming && (
+          <div className="flex h-7 items-center gap-1" aria-label="Thinking">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className="size-1.5 rounded-full bg-ink-300 animate-pulse-soft" style={{ animationDelay: `${i * 180}ms` }} />
+            ))}
+          </div>
+        )}
+        {message.metadata?.recalled && !streaming && <RecalledRow ids={message.metadata.recalled} />}
+        {!streaming && text && (
+          <div className="mt-1.5 flex gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+            <button
+              type="button"
+              aria-label="Copy message"
+              title="Copy"
+              onClick={() => {
+                navigator.clipboard.writeText(text);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1500);
+              }}
+              className="grid size-7 place-items-center rounded-md text-ink-400 hover:bg-white/5 hover:text-white"
+            >
+              {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+            </button>
+            {isLast && onRegenerate && (
+              <button
+                type="button"
+                aria-label="Regenerate response"
+                title="Regenerate"
+                onClick={onRegenerate}
+                className="grid size-7 place-items-center rounded-md text-ink-400 hover:bg-white/5 hover:text-white"
+              >
+                <RotateCcw className="size-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
