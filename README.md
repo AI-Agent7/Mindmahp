@@ -29,6 +29,8 @@ To store memory in Supabase instead of `.data/mind.json`:
 ```bash
 SUPABASE_URL=https://<ref>.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=...     # server-only; never expose to the browser
+# or: SUPABASE_PUBLISHABLE_KEY + MINDMAHP_DB_SECRET (RLS checks the secret header;
+# see supabase/migrations/20261222000000_shared_secret_access.sql)
 ```
 
 and apply [`supabase/migrations`](supabase/migrations) to the project (already applied to the `mindmahp` project).

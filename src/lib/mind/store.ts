@@ -67,20 +67,34 @@ export interface MindStore {
 
 let cached: Promise<MindStore> | null = null;
 
+/**
+ * Supabase credentials. Either the service-role/secret key (full access), or a
+ * publishable key plus MINDMAHP_DB_SECRET, which the RLS policies in
+ * supabase/migrations/20261222000000_shared_secret_access.sql check.
+ */
+function supabaseConfig() {
+  const url = process.env.SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+  const secret = process.env.MINDMAHP_DB_SECRET;
+  if (!url) return null;
+  if (serviceKey) return { url, key: serviceKey, secret };
+  if (publishableKey && secret) return { url, key: publishableKey, secret };
+  return null;
+}
+
 export function isSupabaseConfigured() {
-  return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
+  return supabaseConfig() !== null;
 }
 
 /** The configured store. Supabase when its env vars are set, else a local file. */
 export function getStore(): Promise<MindStore> {
   if (!cached) {
     cached = (async () => {
-      if (isSupabaseConfigured()) {
+      const config = supabaseConfig();
+      if (config) {
         const { SupabaseStore } = await import("./supabase-store");
-        return new SupabaseStore(
-          process.env.SUPABASE_URL!,
-          process.env.SUPABASE_SERVICE_ROLE_KEY!,
-        );
+        return new SupabaseStore(config.url, config.key, config.secret);
       }
       const { LocalStore } = await import("./local-store");
       return new LocalStore();
