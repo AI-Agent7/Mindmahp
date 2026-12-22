@@ -27,6 +27,7 @@ AI_GATEWAY_API_KEY=...            # or: vercel link && vercel env pull .env.loca
 To store memory in Supabase instead of `.data/mind.json`:
 
 ```bash
+GOOGLE_GENERATIVE_AI_API_KEY=... # free Gemini key; when set, used instead of AI Gateway
 SUPABASE_URL=https://<ref>.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=...     # server-only; never expose to the browser
 # or: SUPABASE_PUBLISHABLE_KEY + MINDMAHP_DB_SECRET (RLS checks the secret header;

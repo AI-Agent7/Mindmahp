@@ -1,5 +1,6 @@
 import "server-only";
 import { embed } from "ai";
+import { aiProvider, resolveEmbeddingModel } from "@/lib/ai/models";
 import { getStore, type MindStore } from "./store";
 import {
   NotFoundError,
@@ -11,17 +12,8 @@ import {
   type SearchHit,
 } from "./types";
 
-const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL ?? "openai/text-embedding-3-small";
-
-/** True when model calls can go through the AI Gateway. */
-export function isGatewayConfigured() {
-  return Boolean(
-    process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || process.env.VERCEL,
-  );
-}
-
 export function isMockMode() {
-  return process.env.MOCK_AI === "1" || (!isGatewayConfigured() && process.env.NODE_ENV !== "production");
+  return aiProvider() === "demo";
 }
 
 let embeddingsDisabledUntil = 0;
@@ -34,8 +26,10 @@ let embeddingsDisabledUntil = 0;
 export async function embedText(text: string): Promise<number[] | null> {
   if (isMockMode() || Date.now() < embeddingsDisabledUntil) return null;
   try {
+    const { model, providerOptions } = resolveEmbeddingModel();
     const { embedding } = await embed({
-      model: EMBEDDING_MODEL,
+      model,
+      providerOptions,
       value: text.slice(0, 8000),
       abortSignal: AbortSignal.timeout(8000),
       maxRetries: 1,

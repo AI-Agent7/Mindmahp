@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@ai-sdk/google": "4.0.148",
     "@ai-sdk/provider": "4.0.43",
     "@ai-sdk/react": "^4.0.210",
     "@supabase/supabase-js": "^2.120.1",

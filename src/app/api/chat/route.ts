@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createMindAgent, type MessageMetadata, type MindUIMessage } from "@/lib/ai/agent";
 import { errorResponse, readJson } from "@/lib/http";
 import { buildMemoryContext, isMockMode } from "@/lib/mind/service";
+import { effectiveModelId, friendlyModelError } from "@/lib/ai/models";
 import { getStore } from "@/lib/mind/store";
 import { conversationIdSchema } from "@/lib/mind/types";
 
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
         if (part.type === "start") {
           return {
             recalled: memory.hits.map((h) => h.id),
-            model: demo ? "demo" : settings.model,
+            model: demo ? "demo" : effectiveModelId(settings.model),
             demo,
             createdAt: Date.now(),
           };
@@ -71,14 +72,7 @@ export async function POST(req: Request) {
       redactToolErrors: false,
       onError: (err) => {
         console.error("[mindmahp] chat stream error", err);
-        const message = err instanceof Error ? err.message : String(err);
-        if (/api key|unauthori[sz]ed|authentication|oidc/i.test(message)) {
-          return "The AI Gateway rejected the request. Check AI_GATEWAY_API_KEY (or link the project on Vercel).";
-        }
-        if (/credit|billing|payment|quota/i.test(message)) {
-          return "The AI Gateway account needs credits or a payment method.";
-        }
-        return "The model ran into a problem. Please try again.";
+        return friendlyModelError(err);
       },
     });
   } catch (err) {
