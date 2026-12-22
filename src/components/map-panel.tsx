@@ -124,14 +124,13 @@ export function MapPanel({
       )}
 
       <div ref={ref} className="relative min-h-0 flex-1 overflow-hidden">
-        {size.width > 0 && graph.nodes.length > 0 && (
+        {size.width > 0 && (
           <MindCanvas width={size.width} height={size.height} query={query} fitNonce={fitNonce} />
         )}
 
         {!loading && graph.nodes.length === 0 && !error && (
-          <div className="absolute inset-0 grid place-items-center p-8 text-center">
-            <div className="max-w-xs animate-fade-in">
-              <div className="mx-auto mb-4 size-14 rounded-full orb opacity-80" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-14 grid place-items-center p-6 text-center">
+            <div className="max-w-xs animate-fade-in rounded-xl bg-ink-950/55 px-4 py-3 backdrop-blur-sm">
               <p className="text-sm font-medium text-white">The mindmap is empty</p>
               <p className="mt-1.5 text-sm text-ink-300">
                 Tell the bot about yourself, your projects or what you care about. It will grow its memory here, live.
