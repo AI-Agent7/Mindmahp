@@ -116,3 +116,14 @@ body {
     letter-spacing: 0.16em;
   }
 }
+
+/* Margin notes on the tower view's glass box. */
+.mind-tick {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(214, 218, 232, 0.42);
+  white-space: nowrap;
+  pointer-events: none;
+}
