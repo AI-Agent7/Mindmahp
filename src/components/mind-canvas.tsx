@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { CSS2DObject, CSS2DRenderer } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { forceRadial } from "d3-force-3d";
+import { forceRadial, forceX, forceY, forceZ } from "d3-force-3d";
 import { KIND_STYLE } from "@/lib/client/kinds";
 import type { MindEdge, MindNode } from "@/lib/mind/types";
 import { HIGHLIGHT_MS, useMind } from "./mind-provider";
@@ -19,6 +19,17 @@ import {
   type LinkBundle,
   type NodeVisual,
 } from "./mind3d/visuals";
+import {
+  HALF_HEIGHT_PER_SPACING,
+  createTowerAmbient,
+  createTowerNode,
+  layerColor,
+  layerSpacing,
+  type TowerAmbient,
+  type TowerNodeVisual,
+} from "./mind3d/tower";
+
+export type MapView = "tower" | "globe";
 
 type NodeData = { id: string; data: MindNode; degree: number; r: number };
 type LinkData = { id: string; data: MindEdge };
@@ -83,8 +94,16 @@ const kindColor = (n: MindNode) => new THREE.Color(KIND_STYLE[n.kind]?.color ?? 
 
 interface NodeEntry extends NodeVisual {
   label: HTMLDivElement;
+  labelObj: CSS2DObject;
   id: string;
+  drops?: THREE.LineSegments;
+  /** Hidden because it would overlap a more important label. */
+  crowded: boolean;
+  labelW: number;
 }
+
+/** Rough on-screen size of a label (small caps, wide tracking). */
+const labelBox = (text: string, light: boolean) => ({ w: text.length * (light ? 6.9 : 7.9) + 6, h: light ? 12 : 13 });
 
 /** Changes whenever something that is baked into a node's or link's look changes. */
 function visualSignature(graph: { nodes: MindNode[]; edges: MindEdge[] }) {
@@ -99,12 +118,15 @@ export default function MindCanvas({
   height,
   query,
   fitNonce,
+  view,
 }: {
   width: number;
   height: number;
   query: string;
   fitNonce: number;
+  view: MapView;
 }) {
+  const tower = view === "tower";
   const { graph, selectedId, select, highlights, focusRequest } = useMind();
   const fg = useRef<Graph | undefined>(undefined);
   const [cache] = useState(() => new NodeCache());
@@ -124,6 +146,7 @@ export default function MindCanvas({
   const nodes = useRef(new Map<string, NodeEntry>());
   const links = useRef(new Map<string, LinkBundle>());
   const ambient = useRef<Ambient | null>(null);
+  const towerAmbient = useRef<TowerAmbient | null>(null);
   const didFit = useRef(false);
 
   const data = useMemo(() => cache.reconcile(graph), [cache, graph]);
@@ -162,6 +185,10 @@ export default function MindCanvas({
   }, [focusId, neighbors]);
 
   // Everything the animation loop reads, kept current without re-creating objects.
+  const sizeRef = useRef({ width, height });
+  useEffect(() => {
+    sizeRef.current = { width, height };
+  }, [width, height]);
   const live = useRef({ selectedId, hoverId, focusId, focusSet, matches, highlights, count: graph.nodes.length });
   useEffect(() => {
     live.current = { selectedId, hoverId, focusId, focusSet, matches, highlights, count: graph.nodes.length };
@@ -173,11 +200,17 @@ export default function MindCanvas({
     if (!g) return;
     const scene = g.scene();
     scene.background = new THREE.Color(BACKGROUND);
-    const amb = createAmbient(light);
-    scene.add(amb.group);
+    const amb = tower ? null : createAmbient(light);
+    const tamb = tower ? createTowerAmbient(light) : null;
+    const ambientGroup = (amb ?? tamb)!.group;
+    scene.add(ambientGroup);
     ambient.current = amb;
+    towerAmbient.current = tamb;
 
-    const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), light ? 0.7 : 0.8, 0.35, 0.18);
+    // The tower is meant to look drawn, not neon: much less bloom.
+    const bloom = tower
+      ? new UnrealBloomPass(new THREE.Vector2(256, 256), 0.28, 0.2, 0.6)
+      : new UnrealBloomPass(new THREE.Vector2(256, 256), light ? 0.7 : 0.8, 0.35, 0.18);
     const composer = g.postProcessingComposer();
     composer.addPass(bloom);
 
@@ -187,7 +220,7 @@ export default function MindCanvas({
     controls.rotateSpeed = 0.55;
     controls.zoomSpeed = 0.9;
     controls.autoRotate = true;
-    controls.autoRotateSpeed = 0.5;
+    controls.autoRotateSpeed = tower ? 0.32 : 0.5;
     controls.minDistance = 20;
     controls.maxDistance = 1600;
     let resume: ReturnType<typeof setTimeout> | undefined;
@@ -204,13 +237,13 @@ export default function MindCanvas({
     controls.addEventListener("start", onStart);
     controls.addEventListener("end", onEnd);
 
-    (g.d3Force("charge") as unknown as { strength: (n: number) => void } | undefined)?.strength(-180);
+    (g.d3Force("charge") as unknown as { strength: (n: number) => void } | undefined)?.strength(tower ? -140 : -180);
     // Weak springs, so the radial force wins and nodes spread over the globe.
     const linkForce = g.d3Force("link") as unknown as
       | { distance: (n: number) => typeof linkForce; strength: (n: number) => typeof linkForce }
       | undefined;
-    linkForce?.distance(70);
-    linkForce?.strength(0.12);
+    linkForce?.distance(tower ? 60 : 70);
+    linkForce?.strength(tower ? 0.06 : 0.12);
 
     return () => {
       clearTimeout(resume);
@@ -218,9 +251,9 @@ export default function MindCanvas({
       controls.removeEventListener("end", onEnd);
       composer.removePass(bloom);
       bloom.dispose();
-      scene.remove(amb.group);
+      scene.remove(ambientGroup);
     };
-  }, [light]);
+  }, [light, tower]);
 
   // Bloom works at a lower resolution than the screen: softer and cheaper.
   useEffect(() => {
@@ -233,12 +266,20 @@ export default function MindCanvas({
   }, [width, height, light]);
 
   // Nodes sit on a sphere that grows with the map, like a globe.
+  // Tower: memories hang in layers by importance, inside a narrow column.
+  const spacing = layerSpacing(data.nodes.length);
   useEffect(() => {
     const g = fg.current;
     if (!g) return;
+    if (tower) {
+      g.d3Force("y", forceY<GNode>((n) => (n.data.importance - 3) * spacing).strength(0.55) as never);
+      g.d3Force("x", forceX<GNode>(0).strength(0.1) as never);
+      g.d3Force("z", forceZ<GNode>(0).strength(0.1) as never);
+      return;
+    }
     const radius = 34 + 20 * Math.sqrt(Math.max(1, data.nodes.length));
     g.d3Force("radial", forceRadial<GNode>(radius).strength(0.6) as never);
-  }, [data.nodes.length]);
+  }, [data.nodes.length, tower, spacing]);
 
   // ---- Animation loop ------------------------------------------------------
   useEffect(() => {
@@ -250,6 +291,7 @@ export default function MindCanvas({
     let frames = 0;
     let since = performance.now();
     let downgraded = false;
+    let labelFrame = 0;
     const loop = () => {
       raf = requestAnimationFrame(loop);
       const t = clock.getElapsedTime();
@@ -273,6 +315,8 @@ export default function MindCanvas({
       const camera = fg.current?.camera();
       if (camera) camPos.copy(camera.position);
       ambient.current?.tick(t);
+      towerAmbient.current?.tick(t);
+      const floor = towerAmbient.current?.floorY() ?? 0;
 
       for (const entry of nodes.current.values()) {
         const hl = hls.get(entry.id);
@@ -283,16 +327,29 @@ export default function MindCanvas({
         const alpha = dimmed ? 0.14 : 1;
         const pulse = active ? 0.5 + 0.5 * Math.sin(t * 7) : 0;
 
-        (entry.core.material as THREE.SpriteMaterial).opacity = alpha * (0.55 + active * 0.45);
-        entry.core.scale.setScalar(entry.radius * (2.6 + active * (1.6 + pulse * 1.4) + (isSel ? 0.8 : 0)));
-        (entry.hot.material as THREE.SpriteMaterial).opacity = alpha * (0.6 + active * 0.4);
-        entry.shellMaterial.opacity = alpha * (0.22 + active * 0.35 + (isSel ? 0.25 : 0));
+        if (entry.drops) {
+          // Threads always reach the floor, wherever the memory hangs.
+          entry.drops.scale.y = Math.max(1, entry.group.position.y - floor);
+          (entry.core.material as THREE.SpriteMaterial).opacity = alpha * (0.16 + active * 0.6);
+          entry.core.scale.setScalar(entry.radius * (2 + active * (1.6 + pulse * 1.2) + (isSel ? 0.6 : 0)));
+          (entry.hot.material as THREE.SpriteMaterial).opacity = alpha * (0.25 + active * 0.6);
+          entry.shellMaterial.opacity = alpha * (0.5 + active * 0.4 + (isSel ? 0.3 : 0));
+        } else {
+          (entry.core.material as THREE.SpriteMaterial).opacity = alpha * (0.55 + active * 0.45);
+          entry.core.scale.setScalar(entry.radius * (2.6 + active * (1.6 + pulse * 1.4) + (isSel ? 0.8 : 0)));
+          (entry.hot.material as THREE.SpriteMaterial).opacity = alpha * (0.6 + active * 0.4);
+          entry.shellMaterial.opacity = alpha * (0.22 + active * 0.35 + (isSel ? 0.25 : 0));
+        }
         entry.shell.rotation.y = t * 0.15 + entry.radius;
         entry.shell.rotation.x = t * 0.07;
         entry.spikeMaterial.uniforms.uTime.value = t;
-        entry.spikeMaterial.uniforms.uOpacity.value = alpha * (dimmed ? 0.15 : 0.32);
+        entry.spikeMaterial.uniforms.uOpacity.value = entry.drops
+          ? dimmed
+            ? 0.04
+            : 0.3
+          : alpha * (dimmed ? 0.15 : 0.32);
         entry.spikeMaterial.uniforms.uFlow.value = active * 0.9;
-        entry.spikes.rotation.y = -t * 0.04;
+        if (!entry.drops) entry.spikes.rotation.y = -t * 0.04;
         const ring = entry.ring.material as THREE.SpriteMaterial;
         ring.opacity += ((isSel ? 0.95 : 0) - ring.opacity) * 0.15;
         ring.rotation = t * 0.4;
@@ -312,12 +369,43 @@ export default function MindCanvas({
         entry.group.getWorldPosition(tmp);
         const dist = tmp.distanceTo(camPos);
         const depth = THREE.MathUtils.clamp(1.35 - dist / 1100, 0.45, 1);
-        const opacity = showLabel ? (isSel || entry.id === fid || active ? 1 : depth) : 0;
+        const emphasis = isSel || entry.id === fid || active > 0;
+        const opacity = showLabel && (emphasis || !entry.crowded) ? (emphasis ? 1 : depth) : 0;
         const style = entry.label.style;
         const next = opacity.toFixed(2);
         if (style.opacity !== next) style.opacity = next;
-        const emphasised = isSel || entry.id === fid || active > 0;
-        if ((entry.label.dataset.on === "1") !== emphasised) entry.label.dataset.on = emphasised ? "1" : "0";
+        if ((entry.label.dataset.on === "1") !== emphasis) entry.label.dataset.on = emphasis ? "1" : "0";
+      }
+
+      // Every few frames, hide labels that would sit on top of a more
+      // important one, so the map never shows a pile of overlapping words.
+      if (camera && ++labelFrame % 4 === 0) {
+        const w = sizeRef.current.width;
+        const h = sizeRef.current.height;
+        const placed: { x: number; y: number; w: number; h: number }[] = [];
+        const ranked = [...nodes.current.values()]
+          .map((entry) => {
+            const hl = hls.get(entry.id);
+            const hot = entry.id === sel || entry.id === fid || (hl && now - hl.at < HIGHLIGHT_MS);
+            entry.labelObj.getWorldPosition(tmp);
+            const dist = tmp.distanceTo(camPos);
+            tmp.project(camera);
+            return { entry, hot, sx: (tmp.x * 0.5 + 0.5) * w, sy: (-tmp.y * 0.5 + 0.5) * h, behind: tmp.z > 1, dist };
+          })
+          .sort((a, b) => Number(b.hot) - Number(a.hot) || b.entry.radius - a.entry.radius || a.dist - b.dist);
+        for (const r of ranked) {
+          // Measure each label once; fall back to an estimate before layout.
+          if (!r.entry.labelW) r.entry.labelW = r.entry.label.offsetWidth;
+          const est = labelBox(r.entry.label.textContent ?? "", light);
+          const box = { w: r.entry.labelW || est.w, h: est.h };
+          const c = r.entry.labelObj.center;
+          const rect = { x: r.sx - box.w * c.x, y: r.sy - box.h * (1 - c.y), w: box.w, h: box.h };
+          const clash = placed.some(
+            (p) => rect.x < p.x + p.w + 4 && rect.x + rect.w + 4 > p.x && rect.y < p.y + p.h + 2 && rect.y + rect.h + 2 > p.y,
+          );
+          r.entry.crowded = !r.hot && (clash || r.behind);
+          if (!r.entry.crowded && !r.behind) placed.push(rect);
+        }
       }
 
       for (const bundle of links.current.values()) {
@@ -337,47 +425,56 @@ export default function MindCanvas({
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [light]);
 
   // ---- Object factories ----------------------------------------------------
   const nodeThreeObject = useCallback(
     (n: GNode) => {
       // A rebuilt node replaces its old label element.
       nodes.current.get(n.id)?.label.remove();
-      const visual = createNodeVisual(n.id, n.r, kindColor(n.data), n.data.pinned, light);
+      const visual = tower
+        ? createTowerNode(n.id, n.r * 1.25, n.data.importance, n.data.pinned, light)
+        : createNodeVisual(n.id, n.r, kindColor(n.data), n.data.pinned, light);
       const label = document.createElement("div");
       label.className = "mind-label";
       label.textContent = n.data.label.length > 32 ? `${n.data.label.slice(0, 31)}…` : n.data.label;
       label.style.opacity = "0";
       const obj = new CSS2DObject(label);
-      obj.position.set(0, -n.r * 2.3, 0);
-      obj.center.set(0.5, 0);
+      if (tower) {
+        // Annotation to the right of the memory, like the reference's notes.
+        obj.position.set(n.r * 1.5, 0, 0);
+        obj.center.set(0, 0.5);
+      } else {
+        obj.position.set(0, -n.r * 2.3, 0);
+        obj.center.set(0.5, 0);
+      }
       visual.group.add(obj);
-      nodes.current.set(n.id, { ...visual, label, id: n.id });
+      const drops = "drops" in visual ? (visual as TowerNodeVisual).drops : undefined;
+      nodes.current.set(n.id, { ...visual, label, labelObj: obj, id: n.id, drops, crowded: false, labelW: 0 });
       return visual.group;
     },
     // Rebuild every node when anything baked into its look changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [light, signature],
+    [light, signature, tower],
   );
 
   const linkThreeObject = useCallback(
     (l: GLink) => {
       const s = cache.get(linkEnd(l.source)!);
       const t = cache.get(linkEnd(l.target)!);
-      const strands = Math.round(Math.min(64, (light ? 16 : 28) + (l.data.weight ?? 1) * (light ? 6 : 10)));
-      const bundle = createLinkBundle(
-        l.id,
-        strands,
-        s ? kindColor(s.data) : new THREE.Color("#8b7cff"),
-        t ? kindColor(t.data) : new THREE.Color("#8b7cff"),
-      );
+      const weight = l.data.weight ?? 1;
+      const strands = tower
+        ? Math.round(Math.min(26, (light ? 5 : 8) + weight * (light ? 2 : 3)))
+        : Math.round(Math.min(64, (light ? 16 : 28) + weight * (light ? 6 : 10)));
+      const color = (n: GNode | undefined) =>
+        n ? (tower ? layerColor(n.data.importance) : kindColor(n.data)) : new THREE.Color("#8b7cff");
+      const bundle = createLinkBundle(l.id, strands, color(s), color(t), tower ? "tower" : "globe");
       bundle.object.userData = { source: l.data.sourceId, target: l.data.targetId };
       links.current.set(l.id, bundle);
       return bundle.object;
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [light, signature, cache],
+    [light, signature, cache, tower],
   );
 
   // Drop entries for objects that were replaced or removed.
@@ -403,26 +500,56 @@ export default function MindCanvas({
       const t = cache.get(linkEnd(link.target)!);
       startV.current.set(coords.start.x, coords.start.y, coords.start.z);
       endV.current.set(coords.end.x, coords.end.y, coords.end.z);
-      bundle.update(startV.current, endV.current, (s?.r ?? 4) * 0.9, (t?.r ?? 4) * 0.9);
+      const k = tower ? 0.6 : 0.9;
+      bundle.update(startV.current, endV.current, (s?.r ?? 4) * k, (t?.r ?? 4) * k);
       return true;
     },
-    [cache],
+    [cache, tower],
   );
 
   // Globe follows the extent of the map.
   const onEngineTick = useCallback(() => {
+    if (tower) {
+      let maxW = 0;
+      for (const n of data.nodes) maxW = Math.max(maxW, Math.abs(n.x ?? 0) + n.r * 2, Math.abs(n.z ?? 0) + n.r * 2);
+      towerAmbient.current?.setBounds(Math.max(50, maxW * 1.2), spacing * HALF_HEIGHT_PER_SPACING);
+      return;
+    }
     let max = 0;
     for (const n of data.nodes) {
       const d = Math.hypot(n.x ?? 0, n.y ?? 0, n.z ?? 0) + n.r * 3;
       if (d > max) max = d;
     }
     ambient.current?.setRadius(Math.max(70, max * 1.12));
-  }, [data.nodes]);
+  }, [data.nodes, tower, spacing]);
 
   // ---- Camera --------------------------------------------------------------
-  const fit = useCallback((ms = 900) => {
-    fg.current?.zoomToFit(ms, 30);
-  }, []);
+  const fit = useCallback(
+    (ms = 900) => {
+      const g = fg.current;
+      if (!g) return;
+      if (!tower) {
+        g.zoomToFit(ms, 30);
+        return;
+      }
+      // Frame the whole box, floor included, seen from a little above.
+      const b = towerAmbient.current?.bounds() ?? { halfWidth: 80, halfHeight: 160 };
+      const camera = g.camera() as THREE.PerspectiveCamera;
+      const aspect = width / Math.max(1, height);
+      const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      const needH = b.halfHeight * 1.12;
+      const needW = b.halfWidth * 1.75;
+      const dist = Math.max(needH / tan, needW / (tan * aspect)) + b.halfWidth * 0.8;
+      const az = Math.atan2(camera.position.x, camera.position.z) || 0.6;
+      const el = 0.2;
+      g.cameraPosition(
+        { x: Math.sin(az) * Math.cos(el) * dist, y: Math.sin(el) * dist, z: Math.cos(az) * Math.cos(el) * dist },
+        { x: 0, y: 0, z: 0 },
+        ms,
+      );
+    },
+    [tower, width, height],
+  );
 
   useEffect(() => {
     if (fitNonce) fit();
@@ -444,8 +571,11 @@ export default function MindCanvas({
     const controls = g.controls() as OrbitControls;
     controls.autoRotate = false;
     const pos = new THREE.Vector3(node.x, node.y ?? 0, node.z ?? 0);
-    const dir = pos.lengthSq() > 1 ? pos.clone().normalize() : new THREE.Vector3(0, 0, 1);
-    const distance = 230 + node.r * 12;
+    const out = tower ? new THREE.Vector3(pos.x, 0, pos.z) : pos.clone();
+    const dir = out.lengthSq() > 1 ? out.normalize() : new THREE.Vector3(0, 0, 1);
+    if (tower) dir.y = 0.25;
+    dir.normalize();
+    const distance = (tower ? 170 : 230) + node.r * 12;
     const cam = pos.clone().addScaledVector(dir, distance);
     // On wide screens the inspector covers the right side: aim a little right
     // of the node so it sits in the visible part.
@@ -455,7 +585,7 @@ export default function MindCanvas({
     g.cameraPosition({ x: cam.x, y: cam.y, z: cam.z }, { x: look.x, y: look.y, z: look.z }, 900);
     // Only when a focus is requested, not on resize.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusRequest, cache]);
+  }, [focusRequest, cache, tower]);
 
   // Stop spinning while a memory is open.
   useEffect(() => {

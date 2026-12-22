@@ -1,13 +1,47 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, Minimize2, Plus, Scan, Search, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Box, Globe, Maximize2, Minimize2, Plus, Scan, Search, Sparkles } from "lucide-react";
 import { api } from "@/lib/client/api";
 import { KIND_STYLE } from "@/lib/client/kinds";
 import { NODE_KINDS } from "@/lib/mind/types";
 import { useMind } from "./mind-provider";
 import { NodeInspector } from "./node-inspector";
+import type { MapView } from "./mind-canvas";
+import { LAYER_COLORS } from "./mind3d/tower";
+
+const VIEW_KEY = "mindmahp:map-view";
+
+/** The chosen map style, remembered on this device. */
+const viewStore = (() => {
+  const listeners = new Set<() => void>();
+  let current: MapView | null = null;
+  return {
+    get(): MapView {
+      if (current) return current;
+      try {
+        current = localStorage.getItem(VIEW_KEY) === "globe" ? "globe" : "tower";
+      } catch {
+        current = "tower";
+      }
+      return current;
+    },
+    set(next: MapView) {
+      current = next;
+      try {
+        localStorage.setItem(VIEW_KEY, next);
+      } catch {
+        // Not remembered, but still switched.
+      }
+      listeners.forEach((l) => l());
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+})();
 
 const MindCanvas = dynamic(() => import("./mind-canvas"), {
   ssr: false,
@@ -44,6 +78,8 @@ export function MapPanel({
   const [adding, setAdding] = useState(false);
   const [newLabel, setNewLabel] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
+  const view = useSyncExternalStore(viewStore.subscribe, viewStore.get, () => "tower" as MapView);
+  const chooseView = viewStore.set;
 
   const kindsInUse = useMemo(
     () => NODE_KINDS.filter((k) => graph.nodes.some((n) => n.kind === k)),
@@ -72,7 +108,7 @@ export function MapPanel({
         <div className="flex items-center gap-2 pl-1 pr-2">
           <Sparkles className="size-4 text-glow-violet" aria-hidden />
           <h2 className="text-sm font-semibold tracking-tight text-white">Mindmap</h2>
-          <span className="rounded-full bg-white/5 px-2 py-0.5 text-[11px] tabular-nums text-ink-300">
+          <span className="hidden rounded-full bg-white/5 px-2 py-0.5 text-[11px] tabular-nums text-ink-300 sm:inline">
             {graph.nodes.length} nodes · {graph.edges.length} links
           </span>
         </div>
@@ -94,6 +130,29 @@ export function MapPanel({
             className="h-8 w-full rounded-lg border border-white/5 bg-white/[0.03] pl-8 pr-2 text-xs text-ink-100 placeholder:text-ink-400 focus:border-glow-violet/50 focus:outline-none"
           />
         </label>
+        <div role="radiogroup" aria-label="Map style" className="flex shrink-0 rounded-lg bg-white/[0.04] p-0.5">
+          {(
+            [
+              ["tower", "Tower view", Box],
+              ["globe", "Globe view", Globe],
+            ] as const
+          ).map(([value, label, Icon]) => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={view === value}
+              aria-label={label}
+              title={label}
+              onClick={() => chooseView(value)}
+              className={`grid size-7 place-items-center rounded-md transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-glow-violet/60 ${
+                view === value ? "bg-white/10 text-white" : "text-ink-400 hover:text-white"
+              }`}
+            >
+              <Icon className="size-3.5" />
+            </button>
+          ))}
+        </div>
         <IconButton label="Add a node" onClick={() => setAdding((v) => !v)}>
           <Plus className="size-4" />
         </IconButton>
@@ -125,7 +184,7 @@ export function MapPanel({
 
       <div ref={ref} className="relative min-h-0 flex-1 overflow-hidden">
         {size.width > 0 && (
-          <MindCanvas width={size.width} height={size.height} query={query} fitNonce={fitNonce} />
+          <MindCanvas key={view} view={view} width={size.width} height={size.height} query={query} fitNonce={fitNonce} />
         )}
 
         {!loading && graph.nodes.length === 0 && !error && (
@@ -144,7 +203,19 @@ export function MapPanel({
           </div>
         )}
 
-        {kindsInUse.length > 0 && !selectedId && (
+        {view === "tower" && graph.nodes.length > 0 && !selectedId && (
+          <div className="pointer-events-none absolute bottom-3 left-3 rounded-lg bg-ink-950/60 px-2.5 py-1.5 text-[11px] text-ink-300 backdrop-blur">
+            <div className="flex justify-between gap-6">
+              <span>Faint</span>
+              <span>Core memory</span>
+            </div>
+            <div
+              className="mt-1 h-1 w-40 rounded-full"
+              style={{ background: `linear-gradient(90deg, ${LAYER_COLORS.join(", ")})` }}
+            />
+          </div>
+        )}
+        {view === "globe" && kindsInUse.length > 0 && !selectedId && (
           <ul className="pointer-events-none absolute bottom-3 left-3 flex max-w-[70%] flex-wrap gap-x-3 gap-y-1 rounded-lg bg-ink-950/60 px-2.5 py-1.5 text-[11px] text-ink-300 backdrop-blur">
             {kindsInUse.map((k) => (
               <li key={k} className="flex items-center gap-1.5">

@@ -158,15 +158,28 @@ export interface LinkBundle {
  * A link drawn as a bundle of fine, slightly different curved fibres whose
  * colour runs from the source node's colour to the target's.
  */
-export function createLinkBundle(id: string, strands: number, from: THREE.Color, to: THREE.Color): LinkBundle {
+export function createLinkBundle(
+  id: string,
+  strands: number,
+  from: THREE.Color,
+  to: THREE.Color,
+  style: "globe" | "tower" = "globe",
+): LinkBundle {
   const rand = seeded(id);
-  const list: Strand[] = Array.from({ length: strands }, () => ({
-    startOffset: randomUnit(rand).multiplyScalar(0.35 + rand() * 0.65),
-    endOffset: randomUnit(rand).multiplyScalar(0.35 + rand() * 0.65),
-    bow: randomUnit(rand).multiplyScalar(0.04 + rand() * 0.2),
-    // How far the midpoint is drawn toward the globe's centre: dense core.
-    pull: 0.1 + rand() * 0.3,
-  }));
+  const tower = style === "tower";
+  const list: Strand[] = Array.from({ length: strands }, () => {
+    const bow = tower
+      ? // Hanging threads: a little sideways drift and a sag under gravity.
+        randomUnit(rand).multiplyScalar(0.02 + rand() * 0.06).setY(-(0.08 + rand() * 0.22))
+      : randomUnit(rand).multiplyScalar(0.04 + rand() * 0.2);
+    return {
+      startOffset: randomUnit(rand).multiplyScalar(0.35 + rand() * 0.65),
+      endOffset: randomUnit(rand).multiplyScalar(0.35 + rand() * 0.65),
+      bow,
+      // How far the midpoint is drawn toward the globe's centre: dense core.
+      pull: tower ? 0 : 0.1 + rand() * 0.3,
+    };
+  });
 
   const vertexCount = strands * SEGMENTS * 2;
   const positions = new Float32Array(vertexCount * 3);
@@ -178,10 +191,12 @@ export function createLinkBundle(id: string, strands: number, from: THREE.Color,
   for (let s = 0; s < strands; s++) {
     const seed = rand();
     // Vary each strand's hue a little, like painted threads.
-    const tint = new THREE.Color().setHSL(rand(), 0.6, 0.6);
+    const tint = tower ? new THREE.Color("#d9c75a") : new THREE.Color().setHSL(rand(), 0.6, 0.6);
     for (let k = 0; k < SEGMENTS; k++) {
       for (const tt of [k / SEGMENTS, (k + 1) / SEGMENTS]) {
-        c.copy(from).lerp(to, tt).lerp(tint, 0.16);
+        // Tower threads turn yellow toward their middle, like the reference.
+        const mix = tower ? 0.55 * Math.sin(Math.PI * tt) : 0.16;
+        c.copy(from).lerp(to, tt).lerp(tint, mix);
         colors.set([c.r, c.g, c.b], v * 3);
         ts[v] = tt;
         seeds[v] = seed;
