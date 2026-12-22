@@ -2,9 +2,9 @@ import "server-only";
 import { ToolLoopAgent, isStepCount, type InferAgentUIMessage } from "ai";
 import type { Settings } from "@/lib/mind/types";
 import { createDemoModel } from "./demo-model";
+import { resolveChatModel } from "./models";
 import { createMindTools, createWebTools, isWebSearchEnabled } from "./tools";
 
-const FALLBACK_MODEL = "anthropic/claude-sonnet-5";
 
 export interface AgentOptions {
   settings: Settings;
@@ -39,17 +39,16 @@ ${memoryContext || "(none yet: the mindmap has nothing related to this message)"
 
 export function createMindAgent({ settings, memoryContext, demo }: AgentOptions) {
   const tools = { ...createMindTools(), ...createWebTools() };
+  const chat = demo ? null : resolveChatModel(settings.model);
   return new ToolLoopAgent({
-    model: demo ? createDemoModel() : settings.model,
+    model: chat ? chat.model : createDemoModel(),
     instructions: buildInstructions({ settings, memoryContext }),
     tools,
     activeTools: (Object.keys(tools) as Array<keyof typeof tools>).filter(
       (name) => name !== "webSearch" || isWebSearchEnabled(),
     ),
     stopWhen: isStepCount(8),
-    ...(demo || settings.model === FALLBACK_MODEL
-      ? {}
-      : { providerOptions: { gateway: { models: [FALLBACK_MODEL] } } }),
+    ...(chat?.providerOptions ? { providerOptions: chat.providerOptions } : {}),
   });
 }
 

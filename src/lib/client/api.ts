@@ -32,6 +32,7 @@ export interface ServerStatus {
   storage: "supabase" | "local";
   demo: boolean;
   webSearch: boolean;
+  provider?: "google" | "gateway" | "demo";
 }
 
 export type NodeEditable = {
