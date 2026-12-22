@@ -79,9 +79,10 @@ export class SupabaseStore implements MindStore {
   readonly kind = "supabase" as const;
   private db: SupabaseClient;
 
-  constructor(url: string, serviceRoleKey: string) {
-    this.db = createClient(url, serviceRoleKey, {
+  constructor(url: string, apiKey: string, appSecret?: string) {
+    this.db = createClient(url, apiKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: appSecret ? { headers: { "x-mindmahp-secret": appSecret } } : undefined,
     });
   }
 
