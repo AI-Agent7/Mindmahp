@@ -91,3 +91,28 @@ body {
 .prose-mind th, .prose-mind td { border: 1px solid rgb(255 255 255 / 0.08); padding: 0.4em 0.6em; text-align: left; }
 .prose-mind th { background: rgb(255 255 255 / 0.04); }
 .prose-mind hr { border-color: rgb(255 255 255 / 0.08); }
+
+/* 3D mindmap labels: small caps, wide tracking, like an annotated plate. */
+.mind-label {
+  pointer-events: none;
+  white-space: nowrap;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(232, 236, 252, 0.9);
+  text-shadow: 0 0 6px rgba(2, 3, 6, 0.95), 0 0 2px rgba(2, 3, 6, 1);
+  transition: opacity 0.35s ease, color 0.35s ease;
+  padding-top: 2px;
+}
+.mind-label[data-on="1"] {
+  color: #ffffff;
+  font-weight: 600;
+}
+@media (pointer: coarse), (max-width: 767px) {
+  .mind-label {
+    font-size: 8.5px;
+    letter-spacing: 0.16em;
+  }
+}
