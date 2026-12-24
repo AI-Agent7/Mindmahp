@@ -60,6 +60,21 @@ export interface Settings {
   autoMemory: boolean;
 }
 
+/**
+ * Something the bot thought to itself. Kept apart from the mindmap: a thought
+ * is a musing, never a fact, so it is never recalled as memory.
+ */
+export type ThoughtTrigger = "idle" | "scheduled";
+
+export interface Thought {
+  id: string;
+  text: string;
+  /** Memories the thought was about (they light up on the map). */
+  nodeIds: string[];
+  trigger: ThoughtTrigger;
+  createdAt: string;
+}
+
 export interface ConversationSummary {
   id: string;
   title: string;

@@ -13,7 +13,7 @@ import {
 import { api, type ServerStatus } from "@/lib/client/api";
 import type { MindGraph } from "@/lib/mind/types";
 
-export type HighlightReason = "changed" | "recalled";
+export type HighlightReason = "changed" | "recalled" | "thinking";
 export interface Highlight {
   at: number;
   reason: HighlightReason;
@@ -90,7 +90,7 @@ export function MindProvider({ children }: { children: ReactNode }) {
       const at = Date.now();
       for (const id of ids) {
         // "changed" outranks "recalled" for the same node.
-        if (reason === "recalled" && next.get(id)?.reason === "changed") continue;
+        if (reason !== "changed" && next.get(id)?.reason === "changed") continue;
         next.set(id, { at, reason });
       }
       return next;

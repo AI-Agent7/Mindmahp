@@ -8,6 +8,8 @@ import type {
   NodeKind,
   SearchHit,
   Settings,
+  Thought,
+  ThoughtTrigger,
 } from "./types";
 
 /** Fields a store needs to create a node (already validated + normalised). */
@@ -63,6 +65,12 @@ export interface MindStore {
   getConversation(id: string): Promise<Conversation | null>;
   saveConversation(id: string, title: string, messages: unknown[]): Promise<void>;
   deleteConversation(id: string): Promise<void>;
+
+  /** Newest first. */
+  listThoughts(limit: number): Promise<Thought[]>;
+  addThought(input: { text: string; nodeIds: string[]; trigger: ThoughtTrigger }): Promise<Thought>;
+  /** How many thoughts since `sinceIso`, and when the newest one was. */
+  thoughtStats(sinceIso: string): Promise<{ count: number; lastAt: string | null }>;
 }
 
 let cached: Promise<MindStore> | null = null;

@@ -2,7 +2,7 @@ import "server-only";
 import { ToolLoopAgent, isStepCount, type InferAgentUIMessage } from "ai";
 import type { Settings } from "@/lib/mind/types";
 import { createDemoModel } from "./demo-model";
-import { resolveChatModel } from "./models";
+import { aiProvider, resolveChatModel } from "./models";
 import { createMindTools, createWebTools, isWebSearchEnabled } from "./tools";
 
 
@@ -48,7 +48,14 @@ export function createMindAgent({ settings, memoryContext, demo }: AgentOptions)
       (name) => name !== "webSearch" || isWebSearchEnabled(),
     ),
     stopWhen: isStepCount(8),
-    ...(chat?.providerOptions ? { providerOptions: chat.providerOptions } : {}),
+    providerOptions: {
+      ...chat?.providerOptions,
+      // Gemini streams summaries of its own thinking; the app shows them live
+      // as "how he got to the answer". Summaries are all Google gives out.
+      ...(!demo && aiProvider() === "google"
+        ? { google: { thinkingConfig: { thinkingLevel: "low", includeThoughts: true } } }
+        : {}),
+    },
   });
 }
 

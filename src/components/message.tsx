@@ -43,7 +43,7 @@ const Markdown = memo(function Markdown({ text }: { text: string }) {
   );
 });
 
-function NodeChip({ id, label }: { id?: string; label: string }) {
+export function NodeChip({ id, label }: { id?: string; label: string }) {
   const { focus, graph } = useMind();
   const exists = id && graph.nodes.some((n) => n.id === id);
   return (
@@ -66,7 +66,7 @@ interface ToolView {
   details?: React.ReactNode;
 }
 
-function describeTool(name: string, input: Record<string, unknown> | undefined, output: Record<string, unknown> | undefined): ToolView {
+export function describeTool(name: string, input: Record<string, unknown> | undefined, output: Record<string, unknown> | undefined): ToolView {
   const i = input ?? {};
   const o = output ?? {};
   switch (name) {
