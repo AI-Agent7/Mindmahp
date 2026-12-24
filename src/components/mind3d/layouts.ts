@@ -152,7 +152,7 @@ export function applyLayout<N extends LayoutNode>(
       link?.strength(0.12);
       charge?.strength(-70);
       set("shape", radial<N>((node) => 0.62 + seeded(`${node.id}:depth`)() * 0.3, side, scale, 0.4));
-      return [];
+      return [R];
     }
     case "disc": {
       // A two-armed spiral galaxy, oldest memories at the core.
@@ -217,7 +217,73 @@ export function applyLayout<N extends LayoutNode>(
       set("shape", radial<N>((node) => ctx.depth(node.id) * 26, () => origin, flat, 0.12));
       return [];
     }
-    case "tower":
+    case "sphere": {
+      // Spread evenly over the outside of a globe.
+      const R = 55 + Math.sqrt(n) * 10;
+      charge?.strength(-60);
+      link?.strength(0.03);
+      const origin = new THREE.Vector3();
+      const unit = new THREE.Vector3(1, 1, 1);
+      set("shape", radial<N>(() => R, () => origin, unit, 0.5));
+      return [R];
+    }
+    case "core": {
+      // Packed tight around the centre, linked memories closest.
+      charge?.strength(-34);
+      link?.distance(18);
+      link?.strength(0.4);
+      set("x", forceX<N>(0).strength(0.1));
+      set("y", forceY<N>(0).strength(0.1));
+      set("z", forceZ<N>(0).strength(0.1));
+      return [coreRadius(n)];
+    }
+    case "spikes": {
+      // Thrown out from the centre along spikes; more important = further out.
+      const R = 60 + Math.sqrt(n) * 12;
+      charge?.strength(-18);
+      link?.strength(0.015);
+      set(
+        "shape",
+        toward<N>((node) => {
+          const rand = seeded(`${node.id}:spike`);
+          const u = rand() * 2 - 1;
+          const a = rand() * Math.PI * 2;
+          const r = R * (0.35 + 0.13 * node.data.importance + rand() * 0.35);
+          const k = Math.sqrt(1 - u * u);
+          return v.set(Math.cos(a) * k * r, u * r * 1.2, Math.sin(a) * k * r);
+        }, 0.25),
+      );
+      return [];
+    }
+    case "street": {
+      // Over a street map, risen higher the newer the memory.
+      const H = streetHeight(n);
+      charge?.strength(-90);
+      link?.strength(0.05);
+      set("y", forceY<N>((node) => (n > 1 ? ctx.order(node.id) / (n - 1) - 0.5 : 0) * H).strength(0.6));
+      set("x", forceX<N>(0).strength(0.04));
+      set("z", forceZ<N>(0).strength(0.04));
+      return [];
+    }
+    case "radial": {
+      // A flat mind map: rings outward from the most connected memory.
+      const gap = 34 + Math.sqrt(n) * 1.5;
+      charge?.strength(-70);
+      link?.strength(0.1);
+      set("y", forceY<N>((node) => (seeded(`${node.id}:lift`)() - 0.5) * 6).strength(0.7));
+      const origin = new THREE.Vector3();
+      const flat = new THREE.Vector3(1, 1000, 1);
+      set("shape", radial<N>((node) => ctx.depth(node.id) * gap, () => origin, flat, 0.25));
+      const radii: number[] = [];
+      for (let d = 1; d <= 6; d++) radii.push(d * gap);
+      return radii;
+    }
+    default:
       return [];
   }
 }
+
+/** Roughly how far a packed core reaches. */
+export const coreRadius = (n: number) => 18 + Math.sqrt(n) * 7;
+/** Height of the street-rise column. */
+export const streetHeight = (n: number) => 120 + Math.sqrt(n) * 22;

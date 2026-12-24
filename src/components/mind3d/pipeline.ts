@@ -1,7 +1,42 @@
 import * as THREE from "three";
 import type { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+
+/**
+ * A camera-lens finish, like a rendered still: the corners fall off softly and
+ * a fine, still grain breaks up flat gradients. Runs after tone mapping, in
+ * one cheap full-screen pass.
+ */
+const LensShader = {
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    vignette: { value: 0.35 },
+    grain: { value: 0.035 },
+    aspect: { value: 1 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float vignette;
+    uniform float grain;
+    uniform float aspect;
+    varying vec2 vUv;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec4 color = texture2D(tDiffuse, vUv);
+      vec2 d = (vUv - 0.5) * vec2(aspect, 1.0);
+      float fall = smoothstep(0.35, 1.05, length(d) * 1.25);
+      color.rgb *= 1.0 - fall * vignette;
+      color.rgb += (hash(gl_FragCoord.xy) - 0.5) * grain;
+      gl_FragColor = color;
+    }
+  `,
+};
 
 /**
  * How the map is drawn: at the screen's real pixel density, multisampled, then
@@ -32,6 +67,8 @@ export function setupPipeline(
     exposure: number;
     /** Neutral keeps paper white (ACES greys it); for light looks. */
     tone?: "aces" | "neutral";
+    /** Corner falloff and film grain strength; null for none. */
+    lens?: null | { vignette: number; grain: number };
   },
 ): Pipeline {
   renderer.toneMapping = options.tone === "neutral" ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
@@ -50,12 +87,20 @@ export function setupPipeline(
   if (bloom) composer.addPass(bloom);
   const output = new OutputPass();
   composer.addPass(output);
+  const lensOptions = options.lens === undefined ? { vignette: 0.35, grain: 0.03 } : options.lens;
+  const lens = lensOptions ? new ShaderPass(LensShader) : null;
+  if (lens && lensOptions) {
+    lens.uniforms.vignette.value = lensOptions.vignette;
+    lens.uniforms.grain.value = lensOptions.grain;
+    composer.addPass(lens);
+  }
 
   const setPixelRatio = (ratio: number) => {
     renderer.setPixelRatio(ratio);
     composer.setPixelRatio(ratio);
     const size = renderer.getSize(new THREE.Vector2());
     composer.setSize(size.x, size.y);
+    if (lens) lens.uniforms.aspect.value = size.x / Math.max(1, size.y);
   };
   setPixelRatio(maxPixelRatio());
 
@@ -78,6 +123,10 @@ export function setupPipeline(
       }
       composer.removePass(output);
       output.dispose();
+      if (lens) {
+        composer.removePass(lens);
+        lens.dispose();
+      }
     },
   };
 }

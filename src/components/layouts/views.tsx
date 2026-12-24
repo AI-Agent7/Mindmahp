@@ -95,9 +95,9 @@ export function ImmersiveLayout({ slots }: { slots: Slots }) {
         </div>
         <HeaderTools slots={slots} className="pointer-events-auto ml-auto" />
       </header>
-      <div className="absolute left-3 top-[calc(env(safe-area-inset-top)+3.6rem)] z-10 max-w-[min(60%,360px)]">
+      <div className="absolute left-3 top-[calc(env(safe-area-inset-top)+3.6rem)] z-10 max-w-[min(56%,340px)]">
         <div className="rounded-2xl rounded-tl-sm border border-white/10 bg-black/45 px-3 py-2 text-xs text-ink-100 backdrop-blur-md">
-          <ThoughtLine lines={2} onOpen={() => setThoughts(true)} />
+          <ThoughtLine lines={1} onOpen={() => setThoughts(true)} />
         </div>
       </div>
       {chatOpen ? (

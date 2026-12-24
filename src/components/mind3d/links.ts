@@ -14,7 +14,7 @@ const SEGMENTS = 24;
 
 /** How a string is drawn; comes from the map's look. */
 export interface LinkLook {
-  curve: "sag" | "straight" | "arc" | "dendrite";
+  curve: "sag" | "straight" | "arc" | "dendrite" | "skyway" | "great" | "branch" | "flow" | "sweep";
   thread: string;
   threadMix: number;
   width: number;
@@ -161,6 +161,34 @@ export function createLinkString(from: THREE.Color, to: THREE.Color, look: LinkL
         side.copy(p1);
         if (side.lengthSq() < 1) side.set(0, 1, 0);
         p1.addScaledVector(side.normalize(), len * 0.22);
+      } else if (look.curve === "skyway") {
+        // A high bridge between the two.
+        p1.y = Math.max(p0.y, p2.y) + len * 0.45;
+      } else if (look.curve === "great") {
+        // Hugs the curve of the globe the two sit on.
+        const r = (p0.length() + p2.length()) / 2;
+        if (p1.lengthSq() > 1) p1.normalize().multiplyScalar(r * (1 + (len / Math.max(1, r)) * 0.32));
+      } else if (look.curve === "branch") {
+        // Rises from the lower memory and bends over, like a branch.
+        side.copy(p1);
+        side.y = 0;
+        if (side.lengthSq() > 1) p1.addScaledVector(side.normalize(), len * 0.18);
+        p1.y += len * 0.12;
+      } else if (look.curve === "flow") {
+        // Swings wide around the whole form, like a current.
+        side.crossVectors(dir, up);
+        if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+        side.normalize().applyAxisAngle(dir, wander * Math.PI);
+        p1.addScaledVector(side, len * 1.1 + 40);
+        tmp.copy(p1);
+        if (tmp.lengthSq() > 1) p1.addScaledVector(tmp.normalize(), 30);
+      } else if (look.curve === "sweep") {
+        // Sweeps far out toward the rim, then back in.
+        side.copy(p1);
+        if (side.lengthSq() < 1) side.set(Math.cos(wander * 3), 0, Math.sin(wander * 3));
+        side.y *= 0.3;
+        // Out toward the great ring, further for longer connections.
+        p1.addScaledVector(side.normalize(), len * 0.9 + 110);
       } else if (look.curve === "dendrite") {
         // Wanders off the straight line, like a nerve fibre.
         side.crossVectors(dir, up);

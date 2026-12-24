@@ -1,45 +1,49 @@
 /**
  * Every way the mind map can be drawn. Each look keeps the same rules: one
- * sphere (or star, or cell...) per stored memory, one string per stored
- * connection, and the memories and strings in use light up while Maverick
- * uses them. What changes is the shape the mind takes, what memories and
- * strings look like, and the space around them.
+ * shape per stored memory, one string per stored connection, and the
+ * memories and strings in use light up while Maverick uses them. What
+ * changes is the whole structure: the shape the mind takes, what a memory
+ * is (a cell, a building, a portal, a glass card...), how strings run, the
+ * world around it and how you move through it.
  */
 
 export type LookId =
-  // The original two.
   | "tower"
   | "globe"
-  // Option 1
-  | "neural"
-  | "constellation"
-  // Option 2
-  | "galaxy"
-  | "cosmic"
-  // Option 3
-  | "helix"
+  | "brain"
+  | "wiresphere"
+  | "anadol"
+  | "core"
+  | "street"
   | "orbits"
-  // Option 4
-  | "crystal"
-  | "hologram"
-  // Option 5
-  | "coral"
-  | "synapse"
-  // Option 6
-  | "ink"
-  | "blueprint";
+  | "heat"
+  | "geodesic"
+  | "survey"
+  | "mass"
+  | "chaos"
+  | "radial";
 
 /** How memories arrange themselves in space. */
 export type LookLayout =
   | "tower" // layers by importance in a glass box
   | "cluster" // linked memories pull together freely
-  | "shell" // memories spread over the surface of a sphere
-  | "brain" // two hemispheres
-  | "disc" // a flat spiral, oldest at the centre
+  | "brain" // two hemispheres, memories on the cortex
+  | "dome" // on the inside of a sky dome, seen from its centre
+  | "city" // on the ground, a street grid
+  | "tunnel" // along the walls of a tube, oldest first
   | "helix" // a double helix, oldest at the bottom
   | "orbits" // rings by importance around the core
+  | "lattice" // snapped to a crystal grid
+  | "panes" // on stacked glass sheets by importance
   | "tree" // growing upward from the most connected memory
-  | "lattice"; // snapped to a crystal grid
+  | "islands" // groups of linked memories become islands
+  | "radial" // rings outward from the most connected memory, flat
+  | "sphere" // on the outside of a globe
+  | "core" // packed tight around a centre
+  | "spikes" // thrown out from the centre along spikes
+  | "street" // over a street map, higher the newer
+  | "shell"
+  | "disc";
 
 /** What one memory looks like. */
 export type LookNode =
@@ -49,28 +53,58 @@ export type LookNode =
   | "star" // a point of light with a soft corona
   | "crystal" // faceted glass gem
   | "wire" // wireframe sphere, drawn in light
-  | "ink"; // matte ink sphere on paper
+  | "ink" // matte ink sphere on paper
+  | "block" // a lit building, taller the more it matters
+  | "portal" // a glowing ring you fly through
+  | "card" // a glass card standing on its sheet
+  | "pin" // a marker on a hill
+  | "planet" // a shaded planet, ringed when it matters most
+  | "fan" // a flat fan disc lying on the sphere, with a tuft
+  | "heat" // a soft, solid blob coloured by heat
+  | "tip" // a bright point at a spike's tip
+  | "speckle" // a patch of blue speckles
+  | "cross" // a survey cross
+  | "riser"; // a point held up on a thin line from the ground
 
 /** How a string runs between two memories. */
 export type LookCurve =
   | "sag" // hangs a little, like thread
   | "straight" // taut
   | "arc" // bows outward, away from the centre
-  | "dendrite"; // wanders a little, like a nerve fibre
+  | "dendrite" // wanders a little, like a nerve fibre
+  | "skyway" // a high bridge between rooftops
+  | "great" // follows the curve of the globe
+  | "branch" // rises and curves like a branch
+  | "flow" // swings wide around the whole form
+  | "sweep"; // sweeps out toward the rim and back
 
-/** The space around the map. */
+/** The world around the map. */
 export type LookAmbient =
   | "tower"
   | "studio"
+  | "cortex"
+  | "skydome"
+  | "night"
+  | "tube"
+  | "deep"
+  | "rings"
+  | "panes"
+  | "forest"
+  | "sea"
+  | "paper"
+  | "blueprint"
   | "stars"
   | "nebula"
   | "void"
-  | "rings"
-  | "grid"
   | "holo"
-  | "deep"
-  | "paper"
-  | "blueprint";
+  | "grid"
+  | "wireball"
+  | "hull"
+  | "ring"
+  | "streets"
+  | "chart"
+  | "page"
+  | "smoke";
 
 export interface Look {
   id: LookId;
@@ -104,11 +138,15 @@ export interface Look {
   labels: "plain" | "tag" | "glow" | "ink" | "mono";
   /** A light (paper) look: dark text and controls over the map. */
   lightTheme?: boolean;
-  /** Camera elevation in radians for flat layouts (disc, orbits). */
+  /** Camera elevation in radians for flat layouts (city, orbits...). */
   elevation?: number;
+  /** Memory size relative to the usual (small for thread-heavy looks). */
+  nodeScale?: number;
+  /** How you move: orbit around it (default), stand inside it, or fly through it. */
+  camera?: "orbit" | "inside" | "fly";
+  /** Lens width in degrees (wider for being inside or flying). */
+  fov?: number;
 }
-
-const IMPORTANCE_WARM = ["#c4b6a4", "#e0ab9f", "#e6dccd", "#ec6d61", "#d9433d"] as const;
 
 export const LOOKS: Record<LookId, Look> = {
   tower: {
@@ -139,7 +177,7 @@ export const LOOKS: Record<LookId, Look> = {
     node: "glossy",
     curve: "straight",
     ambient: "studio",
-    palette: IMPORTANCE_WARM,
+    palette: ["#c4b6a4", "#e0ab9f", "#e6dccd", "#ec6d61", "#d9433d"],
     thread: "#e8b8a8",
     threadMix: 0.35,
     lineWidth: 1.3,
@@ -153,115 +191,113 @@ export const LOOKS: Record<LookId, Look> = {
   },
 
   // ── Option 1 · Mission control ──────────────────────────────────────────
-  neural: {
-    id: "neural",
-    name: "Neural",
-    blurb: "A brain of two hemispheres: glowing neurons joined by nerve fibres",
+  brain: {
+    id: "brain",
+    name: "Brain",
+    blurb: "A see-through brain: neurons sit in the folds of two hemispheres, wired by nerve fibres",
     layout: "brain",
     node: "soma",
     curve: "dendrite",
-    ambient: "nebula",
+    ambient: "cortex",
     palette: ["#6a5cff", "#8f7bff", "#c38bff", "#ff7ad9", "#ff5a8a"],
-    thread: "#9d8cff",
+    thread: "#b9a8ff",
     threadMix: 0.45,
-    lineWidth: 1.4,
-    lineOpacity: 0.55,
+    lineWidth: 1.2,
+    lineOpacity: 0.5,
     activeColor: "#7ff6ff",
     background: "#05040c",
-    backdrop: ["#1a1035", "#0b0820", "#030208"],
-    bloom: { strength: 0.85, radius: 0.55, threshold: 0.2 },
+    backdrop: ["#140c2a", "#0a0718", "#030208"],
+    bloom: { strength: 0.4, radius: 0.35, threshold: 0.5 },
     exposure: 1,
     additive: true,
     labels: "glow",
   },
-  constellation: {
-    id: "constellation",
-    name: "Constellation",
-    blurb: "Memories as stars on a celestial sphere, joined like constellations",
-    layout: "shell",
-    node: "star",
-    curve: "arc",
-    ambient: "stars",
-    palette: ["#9fb4ff", "#c7d4ff", "#fff3d6", "#ffd37a", "#ff9e5e"],
-    thread: "#aebfff",
-    threadMix: 0.6,
-    lineWidth: 1,
-    lineOpacity: 0.5,
-    activeColor: "#ffe08a",
-    background: "#03050d",
-    backdrop: ["#0d1530", "#060a1a", "#020309"],
-    bloom: { strength: 1.05, radius: 0.6, threshold: 0.15 },
+  wiresphere: {
+    id: "wiresphere",
+    name: "Wire sphere",
+    blurb: "A wire globe with green and yellow fans growing on its skin; connections cut straight through the middle",
+    layout: "sphere",
+    node: "fan",
+    curve: "straight",
+    ambient: "wireball",
+    palette: ["#4d7c0f", "#65a30d", "#84cc16", "#bef264", "#facc15"],
+    thread: "#9ca3af",
+    threadMix: 0.85,
+    lineWidth: 0.9,
+    lineOpacity: 0.45,
+    activeColor: "#fde047",
+    background: "#000000",
+    bloom: { strength: 0.25, radius: 0.3, threshold: 0.7 },
     exposure: 1,
     additive: true,
     labels: "plain",
   },
 
   // ── Option 2 · Immersive ────────────────────────────────────────────────
-  galaxy: {
-    id: "galaxy",
-    name: "Galaxy",
-    blurb: "A spiral galaxy: oldest memories at the core, newest on the arms",
-    layout: "disc",
-    node: "star",
-    curve: "arc",
-    ambient: "nebula",
-    palette: ["#7aa7ff", "#a9c6ff", "#fff0e0", "#ffc27a", "#ff8a5c"],
-    thread: "#c9b8ff",
-    threadMix: 0.55,
-    lineWidth: 1.1,
-    lineOpacity: 0.5,
-    activeColor: "#fff1a8",
-    background: "#04030a",
-    backdrop: ["#24123a", "#0c0718", "#020106"],
-    bloom: { strength: 1.1, radius: 0.65, threshold: 0.15 },
+  anadol: {
+    id: "anadol",
+    name: "Thread sculpture",
+    blurb: "Memories thrown out on spikes from the centre, strung with many-coloured threads, like Refik Anadol's work",
+    layout: "spikes",
+    node: "tip",
+    curve: "straight",
+    ambient: "void",
+    palette: ["#f43f5e", "#f59e0b", "#22c55e", "#06b6d4", "#a855f7"],
+    thread: "#ffffff",
+    threadMix: 0.05,
+    lineWidth: 1.4,
+    lineOpacity: 0.75,
+    activeColor: "#ffffff",
+    background: "#050505",
+    bloom: { strength: 0.3, radius: 0.35, threshold: 0.6 },
     exposure: 1,
     additive: true,
     labels: "plain",
-    elevation: 0.55,
+    nodeScale: 0.8,
   },
-  cosmic: {
-    id: "cosmic",
-    name: "Cosmic web",
-    blurb: "Glowing knots of memory strung on luminous filaments in the dark",
-    layout: "cluster",
-    node: "soma",
-    curve: "dendrite",
-    ambient: "void",
-    palette: ["#3e7bff", "#4fb3ff", "#7ff0ff", "#ffd27a", "#ff9a3c"],
-    thread: "#5cc8ff",
-    threadMix: 0.55,
-    lineWidth: 1.6,
-    lineOpacity: 0.6,
-    activeColor: "#ffffff",
-    background: "#000000",
-    backdrop: ["#06101c", "#02050a", "#000000"],
-    bloom: { strength: 1.2, radius: 0.7, threshold: 0.1 },
+  core: {
+    id: "core",
+    name: "Core and ring",
+    blurb: "A bright many-coloured core inside a great ring; teal connections sweep out toward the rim",
+    layout: "core",
+    node: "tip",
+    curve: "sweep",
+    ambient: "ring",
+    palette: ["#3b82f6", "#a855f7", "#ec4899", "#f97316", "#facc15"],
+    thread: "#2dd4bf",
+    threadMix: 0.6,
+    lineWidth: 1.1,
+    lineOpacity: 0.7,
+    activeColor: "#fef08a",
+    background: "#020507",
+    bloom: { strength: 0.55, radius: 0.45, threshold: 0.45 },
     exposure: 1,
     additive: true,
-    labels: "glow",
+    labels: "plain",
+    nodeScale: 0.75,
   },
 
   // ── Option 3 · App tabs ─────────────────────────────────────────────────
-  helix: {
-    id: "helix",
-    name: "Helix",
-    blurb: "A double helix of memories, oldest at the bottom, newest at the top",
-    layout: "helix",
-    node: "glossy",
-    curve: "straight",
-    ambient: "deep",
-    palette: ["#5eead4", "#67e8f9", "#a5b4fc", "#f0abfc", "#fb7185"],
-    thread: "#9be7ff",
+  street: {
+    id: "street",
+    name: "Street rise",
+    blurb: "Memories rise on thin lines from a street map, higher the newer they are, with the time up the side",
+    layout: "street",
+    node: "riser",
+    curve: "sag",
+    ambient: "streets",
+    palette: ["#fde68a", "#fcd34d", "#fb923c", "#f87171", "#ef4444"],
+    thread: "#fbbf24",
     threadMix: 0.4,
-    lineWidth: 1.4,
+    lineWidth: 1.1,
     lineOpacity: 0.6,
-    activeColor: "#ffe17a",
-    background: "#071019",
-    backdrop: ["#123044", "#0a1a28", "#04090f"],
-    bloom: { strength: 0.35, radius: 0.4, threshold: 0.75 },
+    activeColor: "#ffffff",
+    background: "#030304",
+    bloom: { strength: 0.3, radius: 0.3, threshold: 0.7 },
     exposure: 1,
-    additive: false,
-    labels: "tag",
+    additive: true,
+    labels: "plain",
+    elevation: 0.42,
   },
   orbits: {
     id: "orbits",
@@ -279,7 +315,7 @@ export const LOOKS: Record<LookId, Look> = {
     activeColor: "#fff3b0",
     background: "#06070d",
     backdrop: ["#1a1d2e", "#0b0d17", "#030408"],
-    bloom: { strength: 0.45, radius: 0.5, threshold: 0.7 },
+    bloom: { strength: 0.35, radius: 0.4, threshold: 0.75 },
     exposure: 1,
     additive: false,
     labels: "tag",
@@ -287,107 +323,130 @@ export const LOOKS: Record<LookId, Look> = {
   },
 
   // ── Option 4 · Bottom sheet ─────────────────────────────────────────────
-  crystal: {
-    id: "crystal",
-    name: "Crystal",
-    blurb: "Faceted glass gems set in a crystal lattice, linked by fine silver wire",
-    layout: "lattice",
-    node: "crystal",
+  heat: {
+    id: "heat",
+    name: "Heat form",
+    blurb: "Memories melt into one solid, heat-coloured form (hottest = most important); blue connections stream round it",
+    layout: "core",
+    node: "heat",
+    curve: "flow",
+    ambient: "smoke",
+    palette: ["#4338ca", "#a21caf", "#e11d48", "#f97316", "#fde047"],
+    thread: "#3b82f6",
+    threadMix: 0.92,
+    lineWidth: 1.4,
+    lineOpacity: 0.75,
+    activeColor: "#ffffff",
+    background: "#000000",
+    bloom: { strength: 0.25, radius: 0.4, threshold: 0.75 },
+    exposure: 1,
+    additive: true,
+    labels: "plain",
+    nodeScale: 1.15,
+  },
+  geodesic: {
+    id: "geodesic",
+    name: "Geodesic",
+    blurb: "Many-coloured memories on a geodesic globe, joined by fine grey lines",
+    layout: "sphere",
+    node: "glossy",
     curve: "straight",
-    ambient: "studio",
-    palette: ["#a5f3fc", "#c4b5fd", "#e9d5ff", "#fbcfe8", "#fda4af"],
-    thread: "#e5e7eb",
-    threadMix: 0.6,
-    lineWidth: 1.1,
-    lineOpacity: 0.6,
-    activeColor: "#ffd166",
-    background: "#0f1016",
-    backdrop: ["#2a2b38", "#16171f", "#08080c"],
-    bloom: { strength: 0.4, radius: 0.4, threshold: 0.8 },
+    ambient: "hull",
+    palette: ["#22d3ee", "#a3e635", "#facc15", "#f472b6", "#a78bfa"],
+    thread: "#9ca3af",
+    threadMix: 0.9,
+    lineWidth: 1,
+    lineOpacity: 0.55,
+    activeColor: "#ffffff",
+    background: "#000000",
+    bloom: null,
     exposure: 1,
     additive: false,
     labels: "tag",
   },
-  hologram: {
-    id: "hologram",
-    name: "Hologram",
-    blurb: "A projected sphere of light: wireframe memories over a scanning grid",
-    layout: "shell",
-    node: "wire",
-    curve: "arc",
-    ambient: "holo",
-    palette: ["#22d3ee", "#38bdf8", "#67e8f9", "#a7f3d0", "#f0fdfa"],
-    thread: "#22d3ee",
-    threadMix: 0.7,
-    lineWidth: 1.2,
-    lineOpacity: 0.55,
-    activeColor: "#fde047",
-    background: "#010a0d",
-    backdrop: ["#043040", "#021820", "#00070a"],
-    bloom: { strength: 0.9, radius: 0.5, threshold: 0.2 },
-    exposure: 1,
-    additive: true,
-    labels: "mono",
-  },
 
   // ── Option 5 · Journal ──────────────────────────────────────────────────
-  coral: {
-    id: "coral",
-    name: "Coral",
-    blurb: "A living coral that grows upward, glowing like the deep sea",
-    layout: "tree",
-    node: "soma",
-    curve: "sag",
-    ambient: "deep",
-    palette: ["#2dd4bf", "#5eead4", "#f9a8d4", "#fb7185", "#f97316"],
-    thread: "#fda4af",
-    threadMix: 0.4,
+  survey: {
+    id: "survey",
+    name: "Survey chart",
+    blurb: "An old survey chart: memories are crosses on bone-white branches, inside a compass ring with a ruler",
+    layout: "radial",
+    node: "cross",
+    curve: "branch",
+    ambient: "chart",
+    palette: ["#a8a29e", "#d6d3d1", "#e7e5e4", "#f5f5f4", "#ffffff"],
+    thread: "#d8cbb4",
+    threadMix: 0.85,
     lineWidth: 1.8,
-    lineOpacity: 0.6,
-    activeColor: "#fef08a",
-    background: "#020b12",
-    backdrop: ["#06324a", "#041a28", "#01070c"],
-    bloom: { strength: 0.8, radius: 0.6, threshold: 0.25 },
+    lineOpacity: 0.75,
+    activeColor: "#fbbf24",
+    background: "#0d0d0d",
+    backdrop: ["#262626", "#151515", "#080808"],
+    bloom: null,
     exposure: 1,
-    additive: true,
-    labels: "glow",
+    additive: false,
+    labels: "mono",
+    elevation: 1.15,
   },
-  synapse: {
-    id: "synapse",
-    name: "Synapse",
-    blurb: "A tangle of fine nerve fibres where memories fire like synapses",
-    layout: "cluster",
-    node: "soma",
-    curve: "dendrite",
-    ambient: "nebula",
-    palette: ["#f59e0b", "#fbbf24", "#fde68a", "#fca5a5", "#f472b6"],
-    thread: "#fcd34d",
-    threadMix: 0.5,
-    lineWidth: 1.1,
-    lineOpacity: 0.55,
-    activeColor: "#ffffff",
-    background: "#0a0503",
-    backdrop: ["#2a1408", "#140904", "#050201"],
-    bloom: { strength: 0.9, radius: 0.55, threshold: 0.2 },
+  mass: {
+    id: "mass",
+    name: "Thread mass",
+    blurb: "A soft grey mass of threads pulled into points, with memories as patches of blue speckle",
+    layout: "spikes",
+    node: "speckle",
+    curve: "straight",
+    ambient: "studio",
+    palette: ["#7dd3fc", "#38bdf8", "#0ea5e9", "#0284c7", "#1d4ed8"],
+    thread: "#8d8d95",
+    threadMix: 0.95,
+    lineWidth: 1.6,
+    lineOpacity: 0.5,
+    activeColor: "#fbbf24",
+    background: "#1c1d20",
+    backdrop: ["#3a3b40", "#25262a", "#141416"],
+    bloom: null,
     exposure: 1,
-    additive: true,
-    labels: "plain",
+    additive: false,
+    labels: "tag",
   },
 
   // ── Option 6 · Studio light ─────────────────────────────────────────────
-  ink: {
-    id: "ink",
-    name: "Ink",
-    blurb: "Ink spheres and pen strokes on warm paper",
-    layout: "cluster",
+  chaos: {
+    id: "chaos",
+    name: "Order of chaos",
+    blurb: "A dark ball of scratchy threads on a pale page, with small serif names around it",
+    layout: "core",
+    node: "ink",
+    curve: "dendrite",
+    ambient: "page",
+    palette: ["#57534e", "#44403c", "#292524", "#1c1917", "#0c0a09"],
+    thread: "#1c1917",
+    threadMix: 0.9,
+    lineWidth: 0.9,
+    lineOpacity: 0.8,
+    activeColor: "#b91c1c",
+    background: "#e4e4e2",
+    backdrop: ["#efefed", "#e4e4e2", "#d6d6d3"],
+    bloom: null,
+    exposure: 1,
+    additive: false,
+    labels: "ink",
+    lightTheme: true,
+    nodeScale: 0.28,
+  },
+  radial: {
+    id: "radial",
+    name: "Ink map",
+    blurb: "A hand-drawn mind map on warm paper: rings spread out from his most connected memory",
+    layout: "radial",
     node: "ink",
     curve: "sag",
     ambient: "paper",
     palette: ["#a8a29e", "#78716c", "#44403c", "#b91c1c", "#7f1d1d"],
     thread: "#3f3a36",
     threadMix: 0.7,
-    lineWidth: 1.2,
-    lineOpacity: 0.7,
+    lineWidth: 1.3,
+    lineOpacity: 0.75,
     activeColor: "#dc2626",
     background: "#f3eee4",
     backdrop: ["#fbf8f1", "#f1ebdf", "#e2d9c8"],
@@ -396,28 +455,7 @@ export const LOOKS: Record<LookId, Look> = {
     additive: false,
     labels: "ink",
     lightTheme: true,
-  },
-  blueprint: {
-    id: "blueprint",
-    name: "Blueprint",
-    blurb: "A drafting-table blueprint: white wireframes on a blue grid",
-    layout: "orbits",
-    node: "wire",
-    curve: "straight",
-    ambient: "blueprint",
-    palette: ["#bfdbfe", "#dbeafe", "#eff6ff", "#fef9c3", "#fde68a"],
-    thread: "#e0f2fe",
-    threadMix: 0.8,
-    lineWidth: 1.1,
-    lineOpacity: 0.7,
-    activeColor: "#fde047",
-    background: "#0b3a75",
-    backdrop: ["#1556a3", "#0d438a", "#082e61"],
-    bloom: null,
-    exposure: 1,
-    additive: false,
-    labels: "mono",
-    elevation: 0.5,
+    elevation: 1.0,
   },
 };
 

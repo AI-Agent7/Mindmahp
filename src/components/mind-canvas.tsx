@@ -16,7 +16,7 @@ import { createNetworkAmbient, type NetworkAmbient } from "./mind3d/network";
 import { LOOKS, lookColor, type LookId } from "./mind3d/looks";
 import { createLookMemory } from "./mind3d/look-memory";
 import { createLookAmbient, type LookAmbient } from "./mind3d/look-ambient";
-import { applyLayout } from "./mind3d/layouts";
+import { applyLayout, coreRadius } from "./mind3d/layouts";
 import { maxPixelRatio, setupPipeline, type Pipeline } from "./mind3d/pipeline";
 import { setDotPixelRatio } from "./mind3d/materials";
 
@@ -240,6 +240,8 @@ export default function MindCanvas({
   const pipeline = useRef<Pipeline | null>(null);
   /** Roughly how far the map reaches from its centre, for fog and detail. */
   const extent = useRef(150);
+  /** Where the ground is, for maps that stand on one. */
+  const floorY = useRef(-100);
   const didFit = useRef(false);
   /** When the person last moved the camera themselves. */
   const lastTouch = useRef(0);
@@ -324,13 +326,14 @@ export default function MindCanvas({
       bloom: look.bloom,
       exposure: look.exposure,
       tone: look.lightTheme ? "neutral" : "aces",
+      lens: classic ? null : look.lightTheme ? { vignette: 0.12, grain: 0.018 } : { vignette: 0.38, grain: 0.03 },
     });
     pipeline.current = pipe;
     setDotPixelRatio(renderer.getPixelRatio());
     // A narrower lens: spheres near the edges stay round instead of
     // stretching, as they do with a wide-angle view on a tall phone screen.
     const cam = g.camera() as THREE.PerspectiveCamera;
-    cam.fov = 34;
+    cam.fov = look.fov ?? 34;
     cam.updateProjectionMatrix();
 
     // force-graph brings its own flat ambient and top light, which wash out
@@ -404,10 +407,10 @@ export default function MindCanvas({
     fullCountRef.current = fullGraph.nodes.length;
   }, [fullGraph.nodes.length]);
   // Layouts that depend on how memories connect re-shape when that changes.
-  const depths = useMemo(() => (look.layout === "tree" ? depthsFrom(fullGraph) : null), [fullGraph, look.layout]);
+  const depths = useMemo(() => (look.layout === "tree" || look.layout === "radial" ? depthsFrom(fullGraph) : null), [fullGraph, look.layout]);
   const layoutKey = depths
     ? [...depths.values()].join(",")
-    : look.layout === "orbits" || look.layout === "helix" || look.layout === "disc"
+    : look.layout === "orbits" || look.layout === "helix" || look.layout === "street" || look.layout === "spikes"
       ? fullGraph.nodes.length
       : 0;
   const depthRef = useRef(depths);
@@ -423,7 +426,9 @@ export default function MindCanvas({
     if (!g) return;
     // Memories never overlap, whatever their size.
     const few = THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2);
-    g.d3Force("collide", forceCollide<GNode>((n) => n.r * few * 1.25 + 6) as never);
+    // Packed forms (a core, a heat blob) let memories crowd closer.
+    const packed = look.layout === "core" ? 0.8 : 1;
+    g.d3Force("collide", forceCollide<GNode>((n) => (n.r * few * 1.25 * (look.nodeScale ?? 1) + 6) * packed) as never);
     if (tower) {
       g.d3Force("y", forceY<GNode>((n) => (n.data.importance - 3) * spacing).strength(0.55) as never);
       g.d3Force("x", forceX<GNode>(0).strength(0.04) as never);
@@ -456,7 +461,7 @@ export default function MindCanvas({
       charge,
       linkForce,
     );
-    lookAmbient.current?.setRings(rings);
+    lookAmbient.current?.setRings(rings ?? []);
     // Let the new shape take hold (the engine may not have started yet).
     try {
       g.d3ReheatSimulation();
@@ -548,6 +553,7 @@ export default function MindCanvas({
       for (const h of hls.values()) if (now - h.at < HIGHLIGHT_MS * 0.8) anyActive = true;
       const usingNow = anyActive && !fs && !m;
 
+      const riser = look.node === "riser";
       for (const entry of nodes.current.values()) {
         const hl = hls.get(entry.id);
         const age = hl ? (now - hl.at) / HIGHLIGHT_MS : 1;
@@ -564,6 +570,14 @@ export default function MindCanvas({
         entry.group.getWorldPosition(tmp);
         const dist = tmp.distanceTo(camPos);
         toCam.copy(camPos).sub(tmp).normalize();
+        if (riser) {
+          // Street rise: the line drops from the memory to the map below.
+          const drop = Math.max(0, tmp.y - floorY.current) / Math.max(0.001, entry.group.scale.y);
+          const stem = entry.group.getObjectByName("stem");
+          const foot = entry.group.getObjectByName("foot");
+          if (stem) stem.scale.y = drop;
+          if (foot) foot.position.y = -drop;
+        }
         entry.visual.animate({
           time: t,
           alpha: dimmed ? 0.14 : usingNow && active === 0 && !isSel ? 0.28 : 1,
@@ -727,7 +741,7 @@ export default function MindCanvas({
       for (const el of previous?.group.userData.facetEls ?? []) (el as HTMLElement).remove();
       // Memories read larger while there are only a few of them.
       const few = THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2);
-      const radius = n.r * (tower ? few : few * 0.95);
+      const radius = n.r * (tower ? few : few * 0.95) * (look.nodeScale ?? 1);
       const visual = createLookMemory(n.data, radius, look, light);
       visual.group.userData.facetEls = [...visual.group.children]
         .filter((c): c is CSS2DObject => c instanceof CSS2DObject)
@@ -857,11 +871,11 @@ export default function MindCanvas({
       startV.current.set(coords.start.x, coords.start.y, coords.start.z);
       endV.current.set(coords.end.x, coords.end.y, coords.end.z);
       // The memories' drawn radius, so the string ends at their surface.
-      const k = THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2) * (tower ? 1 : 0.95);
+      const k = THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2) * (tower ? 1 : 0.95) * (look.nodeScale ?? 1);
       bundle.update(startV.current, endV.current, (s?.r ?? 4) * k, (t?.r ?? 4) * k);
       return true;
     },
-    [cache, tower],
+    [cache, tower, look.nodeScale],
   );
 
   // Globe follows the extent of the map.
@@ -887,6 +901,7 @@ export default function MindCanvas({
       floor = Math.min(floor, (n.y ?? 0) - n.r * 4);
     }
     extent.current = Math.max(60, max);
+    floorY.current = floor - 18;
     lookAmbient.current?.setExtent(extent.current, floor - 18);
   }, [data.nodes, tower, spacing]);
 
@@ -907,9 +922,13 @@ export default function MindCanvas({
         const center = new THREE.Vector3();
         for (const n of pts) center.add(new THREE.Vector3(n.x, n.y, n.z));
         center.divideScalar(pts.length);
-        let radius = 20;
+        // Frame the whole structure too (the core's great ring).
+        // How big memories are drawn compared with their simulated size.
+        const drawn =
+          THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2) * (look.nodeScale ?? 1) * (look.node === "heat" ? 1.9 : 0.6);
+        let radius = look.layout === "core" && look.ambient === "ring" ? coreRadius(fullCountRef.current) * 2.75 : 20;
         for (const n of pts) {
-          const d = center.distanceTo(new THREE.Vector3(n.x, n.y, n.z)) + n.r * 1.6;
+          const d = center.distanceTo(new THREE.Vector3(n.x, n.y, n.z)) + n.r * 1.6 * drawn;
           if (d > radius) radius = d;
         }
         const camera = g.camera() as THREE.PerspectiveCamera;

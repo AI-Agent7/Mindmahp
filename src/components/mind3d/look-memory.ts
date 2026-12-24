@@ -3,6 +3,7 @@ import type { MindNode } from "@/lib/mind/types";
 import { lookColor, type Look } from "./looks";
 import { createMemoryVisual, hitTarget, pinRing, selectionRing, type MemoryVisual } from "./memory";
 import { getGlowTexture, seeded } from "./visuals";
+import { bakedMaterial } from "./baked";
 
 type NodeInfo = Pick<MindNode, "id" | "label" | "summary" | "tags" | "importance" | "pinned">;
 
@@ -29,7 +30,237 @@ export function createLookMemory(node: NodeInfo, radius: number, look: Look, lig
       return wire(node, radius, look, light);
     case "ink":
       return ink(node, radius, look);
+    case "fan":
+      return fan(node, radius, look);
+    case "heat":
+      return heat(node, radius, look);
+    case "tip":
+      return tip(node, radius, look);
+    case "speckle":
+      return speckle(node, radius, look);
+    case "cross":
+      return cross(node, radius, look);
+    case "riser":
+      return riser(node, radius, look);
+    default:
+      return glossy(node, radius, look, light);
   }
+}
+
+function canvasTexture(size: number, draw: (ctx: CanvasRenderingContext2D, size: number) => void) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  draw(canvas.getContext("2d")!, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** A simple visual whose parts all fade together; used by the newer styles. */
+function simple(
+  group: THREE.Group,
+  radius: number,
+  node: NodeInfo,
+  look: Look,
+  parts: { material: THREE.Material & { opacity: number; color?: THREE.Color }; base: number; color?: THREE.Color }[],
+  extra?: (s: { alpha: number; active: number; time: number; group: THREE.Group }) => void,
+): MemoryVisual {
+  const end = finish(group, radius, node, look, look.lightTheme ? 0x1c1917 : 0xffffff);
+  const activeColor = new THREE.Color(look.activeColor);
+  for (const p of parts) p.material.transparent = true;
+  return {
+    group,
+    radius,
+    facetCount: 0,
+    animate({ alpha, active, selected, time }) {
+      const pulse = pulseOf(active, time);
+      for (const p of parts) {
+        p.material.opacity = Math.min(1, alpha * (p.base + active * 0.3));
+        if (p.color && p.material.color) p.material.color.copy(p.color).lerp(activeColor, active * (0.6 + pulse * 0.3));
+      }
+      extra?.({ alpha, active, time, group });
+      end.update(alpha, active, selected, time);
+    },
+  };
+}
+
+/** A flat fan disc lying on the sphere's skin, with a little tuft growing out of it. */
+function fan(node: NodeInfo, radius: number, look: Look): MemoryVisual {
+  const color = new THREE.Color(lookColor(look, node.importance));
+  const rand = seeded(node.id);
+  const group = new THREE.Group();
+  const holder = new THREE.Group();
+  group.add(holder);
+  const tex = canvasTexture(256, (ctx, n) => {
+    const c = n / 2;
+    ctx.translate(c, c);
+    const spokes = 70 + Math.floor(rand() * 40);
+    for (let i = 0; i < spokes; i++) {
+      const a = (i / spokes) * Math.PI * 2 + rand() * 0.05;
+      const r = c * (0.55 + rand() * 0.45);
+      ctx.strokeStyle = `rgba(255,255,255,${0.35 + rand() * 0.5})`;
+      ctx.lineWidth = 1 + rand() * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      ctx.stroke();
+    }
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, c * 0.4);
+    g.addColorStop(0, "rgba(255,255,255,0.9)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, c * 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  const discMaterial = new THREE.MeshBasicMaterial({
+    map: tex,
+    color,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+  });
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(radius * 2.4, 48), discMaterial);
+  holder.add(disc);
+  // The tuft: a few short stalks standing up off the disc, like coral.
+  const tuftMaterial = new THREE.MeshBasicMaterial({ color: color.clone().lerp(new THREE.Color("#fef08a"), 0.4) });
+  const stalks = 5 + Math.floor(rand() * 4);
+  for (let i = 0; i < stalks; i++) {
+    const h = radius * (0.8 + rand() * 1.3);
+    const stalk = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.18, h, 5), tuftMaterial);
+    stalk.rotation.x = Math.PI / 2 + (rand() - 0.5) * 0.9;
+    stalk.rotation.y = (rand() - 0.5) * 0.9;
+    stalk.position.set((rand() - 0.5) * radius * 0.9, (rand() - 0.5) * radius * 0.9, h / 2);
+    holder.add(stalk);
+  }
+  const z = new THREE.Vector3(0, 0, 1);
+  const out = new THREE.Vector3();
+  return simple(
+    group,
+    radius,
+    node,
+    look,
+    [
+      { material: discMaterial, base: 0.9, color },
+      { material: tuftMaterial, base: 1 },
+    ],
+    ({ group: g }) => {
+      // Lie flat on the sphere: face straight out from its centre.
+      out.copy(g.position);
+      if (out.lengthSq() > 1) holder.quaternion.setFromUnitVectors(z, out.normalize());
+    },
+  );
+}
+
+/** A soft, solid blob in heat colours; neighbours melt into one form. */
+function heat(node: NodeInfo, radius: number, look: Look): MemoryVisual {
+  const color = new THREE.Color(lookColor(look, node.importance));
+  const group = new THREE.Group();
+  // Wax-like heat blob: Blender-baked studio shading over the heat colour.
+  const material = bakedMaterial(color.clone().multiplyScalar(1.35), "studio", "satin", 0.7);
+  group.add(new THREE.Mesh(new THREE.SphereGeometry(radius * 1.9, 40, 28), material));
+  const glow = glowSprite(color, radius * 6, 0.18);
+  group.add(glow.sprite);
+  return simple(group, radius, node, look, [
+    { material, base: 1, color },
+    { material: glow.material, base: 0.18 },
+  ]);
+}
+
+/** A bright point at the tip of a spike. */
+function tip(node: NodeInfo, radius: number, look: Look): MemoryVisual {
+  const color = new THREE.Color(lookColor(look, node.importance));
+  const group = new THREE.Group();
+  const coreMaterial = new THREE.MeshBasicMaterial({ color: color.clone().lerp(new THREE.Color("#ffffff"), 0.5) });
+  group.add(new THREE.Mesh(new THREE.SphereGeometry(radius * 0.45, 16, 12), coreMaterial));
+  const glow = glowSprite(color, radius * 2.6, 0.6);
+  group.add(glow.sprite);
+  return simple(group, radius, node, look, [
+    { material: coreMaterial, base: 1 },
+    { material: glow.material, base: 0.6, color },
+  ]);
+}
+
+/** A patch of fine blue speckles. */
+function speckle(node: NodeInfo, radius: number, look: Look): MemoryVisual {
+  const color = new THREE.Color(lookColor(look, node.importance));
+  const rand = seeded(node.id);
+  const group = new THREE.Group();
+  const tex = canvasTexture(256, (ctx, n) => {
+    const c = n / 2;
+    for (let i = 0; i < 1400; i++) {
+      // Denser in the middle, ragged at the edge.
+      const a = rand() * Math.PI * 2;
+      const r = Math.pow(rand(), 0.8) * c * (0.75 + 0.25 * Math.sin(a * 3 + rand()));
+      ctx.fillStyle = `rgba(255,255,255,${0.25 + rand() * 0.75})`;
+      const d = 0.8 + rand() * 1.8;
+      ctx.fillRect(c + Math.cos(a) * r, c + Math.sin(a) * r, d, d);
+    }
+  });
+  const material = new THREE.SpriteMaterial({ map: tex, color, transparent: true, depthWrite: false });
+  const patch = new THREE.Sprite(material);
+  patch.scale.setScalar(radius * 5.6);
+  patch.material.rotation = rand() * Math.PI;
+  patch.raycast = () => undefined;
+  group.add(patch);
+  return simple(group, radius, node, look, [{ material, base: 0.95, color }]);
+}
+
+/** A survey cross with a small ring, always facing you. */
+function cross(node: NodeInfo, radius: number, look: Look): MemoryVisual {
+  const color = new THREE.Color(lookColor(look, node.importance));
+  const group = new THREE.Group();
+  const tex = canvasTexture(128, (ctx, n) => {
+    const c = n / 2;
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(c, 14);
+    ctx.lineTo(c, n - 14);
+    ctx.moveTo(14, c);
+    ctx.lineTo(n - 14, c);
+    ctx.stroke();
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(c, c, n * 0.2, 0, Math.PI * 2);
+    ctx.stroke();
+  });
+  const material = new THREE.SpriteMaterial({ map: tex, color, transparent: true, depthWrite: false });
+  const mark = new THREE.Sprite(material);
+  mark.scale.setScalar(radius * 3);
+  mark.raycast = () => undefined;
+  group.add(mark);
+  return simple(group, radius, node, look, [{ material, base: 1, color }]);
+}
+
+/** A point held up on a thin line from the ground (the canvas sets the line's length). */
+function riser(node: NodeInfo, radius: number, look: Look): MemoryVisual {
+  const color = new THREE.Color(lookColor(look, node.importance));
+  const group = new THREE.Group();
+  const coreMaterial = bakedMaterial(color.clone().lerp(new THREE.Color("#ffffff"), 0.25).multiplyScalar(1.4), "dark", "gloss", 1);
+  group.add(new THREE.Mesh(new THREE.SphereGeometry(radius * 0.6, 32, 20), coreMaterial));
+  const glow = glowSprite(color, radius * 3, 0.45);
+  group.add(glow.sprite);
+  const stemGeometry = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, -1, 0)]);
+  const stemMaterial = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false });
+  const stem = new THREE.Line(stemGeometry, stemMaterial);
+  stem.name = "stem";
+  stem.frustumCulled = false;
+  stem.raycast = () => undefined;
+  group.add(stem);
+  // A small mark where it meets the ground.
+  const footMaterial = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false });
+  const foot = new THREE.Mesh(new THREE.RingGeometry(radius * 0.5, radius * 0.75, 20), footMaterial);
+  foot.rotation.x = -Math.PI / 2;
+  foot.name = "foot";
+  group.add(foot);
+  return simple(group, radius, node, look, [
+    { material: coreMaterial, base: 1, color: coreMaterial.color.clone() },
+    { material: glow.material, base: 0.45, color },
+    { material: stemMaterial, base: 0.55, color },
+    { material: footMaterial, base: 0.6 },
+  ]);
 }
 
 function glowSprite(color: THREE.ColorRepresentation, size: number, opacity: number, additive = true) {
@@ -73,11 +304,9 @@ function finish(group: THREE.Group, radius: number, node: NodeInfo, look: Look, 
 function glossy(node: NodeInfo, radius: number, look: Look, light: boolean): MemoryVisual {
   const color = new THREE.Color(lookColor(look, node.importance));
   const group = new THREE.Group();
-  const material = light
-    ? new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.05 })
-    : new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0.05, clearcoat: 0.8, clearcoatRoughness: 0.14 });
-  material.emissive = new THREE.Color(look.activeColor);
-  material.emissiveIntensity = 0;
+  // Clear-coated ceramic, shaded from a Blender Cycles render.
+  const material = bakedMaterial(color.clone().multiplyScalar(light ? 1.05 : 1.25), light ? "soft" : "dark", "gloss", light ? 0.8 : 1);
+  const activeColor = new THREE.Color(look.activeColor);
   group.add(new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 32), material));
   // A faint rim of its own colour, so it separates from the dark.
   const rim = glowSprite(color, radius * 3.2, 0.12);
@@ -91,7 +320,7 @@ function glossy(node: NodeInfo, radius: number, look: Look, light: boolean): Mem
       const pulse = pulseOf(active, time);
       material.transparent = alpha < 0.99;
       material.opacity = 0.2 + alpha * 0.8;
-      material.emissiveIntensity = active * (0.9 + pulse * 0.5) + (selected ? 0.12 : 0);
+      material.glow.copy(activeColor).multiplyScalar(active * (0.7 + pulse * 0.4) + (selected ? 0.1 : 0));
       rim.material.opacity = alpha * 0.12;
       end.update(alpha, active, selected, time);
     },
@@ -345,9 +574,9 @@ function wire(node: NodeInfo, radius: number, look: Look, light: boolean): Memor
 function ink(node: NodeInfo, radius: number, look: Look): MemoryVisual {
   const color = new THREE.Color(lookColor(look, node.importance));
   const group = new THREE.Group();
-  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0 });
-  material.emissive = new THREE.Color(look.activeColor);
-  material.emissiveIntensity = 0;
+  // Glazed ink bead, shaded from a Blender Cycles render (soft room light).
+  const material = bakedMaterial(color, "soft", "satin", 0.85);
+  const activeColor = new THREE.Color(look.activeColor);
   group.add(new THREE.Mesh(new THREE.SphereGeometry(radius, 40, 28), material));
   // A pen outline that always faces the viewer.
   const outline = new THREE.Mesh(
@@ -370,7 +599,7 @@ function ink(node: NodeInfo, radius: number, look: Look): MemoryVisual {
       material.transparent = alpha < 0.99;
       material.opacity = 0.15 + alpha * 0.85;
       (outline.material as THREE.MeshBasicMaterial).opacity = alpha * 0.9;
-      material.emissiveIntensity = active * (0.6 + pulse * 0.4);
+      material.glow.copy(activeColor).multiplyScalar(active * (0.5 + pulse * 0.3));
       offset.copy(toCamera).multiplyScalar(-radius * 1.2);
       offset.y -= radius * 0.6;
       shadow.sprite.position.copy(offset);

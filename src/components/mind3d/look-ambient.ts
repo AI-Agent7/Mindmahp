@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { Look } from "./looks";
 import { createDotMaterial, trackDots } from "./materials";
+import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import { getGlowTexture, seeded } from "./visuals";
 
 /**
@@ -128,6 +129,150 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
   const additive = !look.lightTheme;
   const spinners: THREE.Object3D[] = [];
   let rings: THREE.Group | null = null;
+  let structure: THREE.Group | null = null;
+  let silhouette: THREE.Line | null = null;
+  const labels: CSS2DObject[] = [];
+  const clear = (g: THREE.Group) => {
+    for (const child of [...g.children]) {
+      g.remove(child);
+      child.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose?.();
+        const mat = m.material as THREE.Material | undefined;
+        mat?.dispose?.();
+      });
+    }
+    for (const l of labels.splice(0)) {
+      l.element.remove();
+      l.removeFromParent();
+    }
+  };
+  const lineMat = (color: THREE.ColorRepresentation, opacity: number, additive = false) =>
+    new THREE.LineBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+  const tick = (text: string, pos: THREE.Vector3) => {
+    const el = document.createElement("div");
+    el.className = "mind-tick";
+    el.textContent = text;
+    if (look.lightTheme) el.style.color = "rgba(28,25,23,0.55)";
+    if (look.ambient === "chart") el.style.color = "rgba(216,203,180,0.6)";
+    const obj = new CSS2DObject(el);
+    obj.position.copy(pos);
+    structure?.add(obj);
+    labels.push(obj);
+  };
+  /** Draws the structure that gives each map its shape, sized to the map. */
+  const buildStructure = (radii: number[]) => {
+    if (!structure) return;
+    clear(structure);
+    const R = radii[0] ?? 80;
+    const add = (o: THREE.Object3D) => {
+      o.traverse((c) => ((c as THREE.Mesh).raycast = () => undefined));
+      structure!.add(o);
+    };
+    switch (look.ambient) {
+      case "cortex": {
+        // Two see-through hemispheres with folds, like a brain scan.
+        const scale = new THREE.Vector3(R * 0.62, R * 0.72, R * 0.95).multiplyScalar(1.12);
+        for (const sideX of [-1, 1]) {
+          const geo = new THREE.IcosahedronGeometry(1, 4);
+          const pos = geo.attributes.position as THREE.BufferAttribute;
+          const v = new THREE.Vector3();
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i);
+            const fold = 1 + 0.06 * Math.sin(v.x * 9 + v.y * 5) * Math.cos(v.z * 7 - v.y * 4);
+            v.multiplyScalar(fold).multiply(scale);
+            pos.setXYZ(i, v.x, v.y, v.z);
+          }
+          const wire = new THREE.LineSegments(new THREE.WireframeGeometry(geo), lineMat("#8f7bff", 0.07, true));
+          geo.dispose();
+          wire.position.x = sideX * R * 0.5;
+          add(wire);
+        }
+        break;
+      }
+      case "wireball": {
+        // The globe's wire outline: a few great circles and its edge.
+        const m = lineMat("#d4d4d8", 0.28);
+        for (const [rx, rz] of [
+          [0, 0],
+          [Math.PI / 2, 0],
+          [Math.PI / 2, Math.PI / 2],
+          [0.6, 0.4],
+          [-0.5, 1.1],
+        ]) {
+          const c = new THREE.Line(circle(R * 1.02, 160), m);
+          c.rotation.set(rx, 0, rz);
+          add(c);
+        }
+        silhouette = new THREE.Line(circle(R * 1.06, 200), lineMat("#e5e7eb", 0.5));
+        add(silhouette);
+        break;
+      }
+      case "hull": {
+        const outer = new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.IcosahedronGeometry(R * 1.12, 1)), lineMat("#a1a1aa", 0.22));
+        const inner = new THREE.LineSegments(new THREE.WireframeGeometry(new THREE.IcosahedronGeometry(R * 0.6, 1)), lineMat("#71717a", 0.08));
+        add(outer);
+        add(inner);
+        break;
+      }
+      case "ring": {
+        // A great ring around the bright core.
+        const big = new THREE.Mesh(
+          new THREE.TorusGeometry(R * 2.5, 0.7, 8, 320),
+          new THREE.MeshBasicMaterial({ color: "#ccfbf1", transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }),
+        );
+        big.rotation.x = Math.PI / 2 - 0.35;
+        add(big);
+        const faint = new THREE.Line(circle(R * 2.68, 320), lineMat("#5eead4", 0.18, true));
+        faint.rotation.x = big.rotation.x;
+        add(faint);
+        silhouette = null;
+        break;
+      }
+      case "chart": {
+        // A dotted compass ring with bearings, and a ruler underneath.
+        const r = (radii[radii.length - 1] ?? R) * 0.85 + 30;
+        const ring = new THREE.Line(circle(r, 240), new THREE.LineDashedMaterial({ color: "#d8cbb4", dashSize: 3, gapSize: 4, transparent: true, opacity: 0.55 }));
+        ring.computeLineDistances();
+        add(ring);
+        const ticks: number[] = [];
+        for (let d = 0; d < 360; d += 10) {
+          const a = THREE.MathUtils.degToRad(d);
+          const len = d % 90 === 0 ? 12 : d % 30 === 0 ? 7 : 4;
+          ticks.push(Math.cos(a) * r, 0, Math.sin(a) * r, Math.cos(a) * (r + len), 0, Math.sin(a) * (r + len));
+        }
+        const tg = new THREE.BufferGeometry();
+        tg.setAttribute("position", new THREE.Float32BufferAttribute(ticks, 3));
+        add(new THREE.LineSegments(tg, lineMat("#d8cbb4", 0.6)));
+        for (const [txt, a] of [["N", -Math.PI / 2], ["E", 0], ["S", Math.PI / 2], ["W", Math.PI]] as const)
+          tick(txt, new THREE.Vector3(Math.cos(a) * (r + 22), 0, Math.sin(a) * (r + 22)));
+        const rz = r + 46;
+        const rl: number[] = [-r, 0, rz, r, 0, rz];
+        for (let x = -r, k = 0; x <= r; x += r / 20, k++) rl.push(x, 0, rz, x, 0, rz - (k % 5 === 0 ? 8 : 4));
+        const rg = new THREE.BufferGeometry();
+        rg.setAttribute("position", new THREE.Float32BufferAttribute(rl, 3));
+        add(new THREE.LineSegments(rg, lineMat("#d8cbb4", 0.5)));
+        break;
+      }
+      case "paper": {
+        // Faint pencil guide circles where the rings of the map fall.
+        for (const r of radii) {
+          const c = new THREE.Line(circle(r, 160), lineMat("#78716c", 0.16));
+          add(c);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  };
+  let lastRadii: number[] = [];
   let grid: THREE.Group | null = null;
   let scan: THREE.Mesh | null = null;
   let drift: THREE.Points | null = null;
@@ -204,7 +349,27 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
       group.add(grid);
       break;
     }
-    case "paper": {
+    case "paper":
+    case "page":
+    case "chart":
+    case "cortex":
+    case "wireball":
+    case "hull":
+    case "ring":
+    case "streets": {
+      // Built to size once the map says how big it is (setRings / setExtent).
+      structure = new THREE.Group();
+      group.add(structure);
+      if (look.ambient === "ring") {
+        group.add(dots(light ? 400 : 800, shell(500, 1000), { color: 0x99f6e4, size: 1, opacity: 0.3, seed: "core-dust" }));
+      }
+      if (look.ambient === "chart") {
+        group.add(dots(light ? 500 : 1000, shell(60, 420, 0.25), { color: 0xd8cbb4, size: 1, opacity: 0.22, seed: "chart-dust", additive: false }));
+      }
+      break;
+    }
+    case "smoke": {
+      group.add(dots(light ? 500 : 1000, shell(140, 700), { color: 0x60a5fa, size: 1, opacity: 0.3, seed: "smoke" }));
       break;
     }
     case "studio":
@@ -256,8 +421,47 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
     grid.position.y = floorY;
   };
 
+  const buildStreets = () => {
+    if (!structure) return;
+    clear(structure);
+    // A street map: a jittered grid with a few long avenues cutting across.
+    const size = Math.max(120, extent * 1.5);
+    const rand = seeded("streets");
+    const pts: number[] = [];
+    const step = 14;
+    for (let v = -size; v <= size; v += step) {
+      let x0 = -size;
+      while (x0 < size) {
+        const x1 = Math.min(size, x0 + step * (1 + Math.floor(rand() * 3)));
+        const j = (rand() - 0.5) * 3;
+        if (rand() > 0.12) pts.push(x0, 0, v + j, x1, 0, v + j);
+        if (rand() > 0.12) pts.push(v + j, 0, x0, v + j, 0, x1);
+        x0 = x1;
+      }
+    }
+    for (let k = 0; k < 6; k++) {
+      const a = rand() * Math.PI;
+      const o = (rand() - 0.5) * size;
+      const dx = Math.cos(a) * size * 1.4;
+      const dz = Math.sin(a) * size * 1.4;
+      pts.push(o - dx, 0, -dz, o + dx, 0, dz);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    const map = new THREE.LineSegments(geo, lineMat("#a1a1aa", 0.28));
+    map.position.y = floorY;
+    map.raycast = () => undefined;
+    structure.add(map);
+    const top = -floorY - 25;
+    tick("OLDEST", new THREE.Vector3(size * 0.9, floorY + 25, 0));
+    tick("NEWEST", new THREE.Vector3(size * 0.9, top, 0));
+    tick("MIDDLE", new THREE.Vector3(size * 0.9, (floorY + 25 + top) / 2, 0));
+  };
+  void lastRadii;
+
   const right = new THREE.Vector3();
   const up = new THREE.Vector3();
+  const flatToScreen = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
   return {
     group,
     tick(camera, time) {
@@ -275,6 +479,8 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
         scan.scale.setScalar(r);
       }
       if (drift) drift.position.y = ((time * 6) % 200) - 100;
+      // The globe's edge circle always faces you, so it reads as a sphere.
+      if (silhouette) silhouette.quaternion.copy(camera.quaternion).multiply(flatToScreen);
     },
     setExtent(radius, floor) {
       if (Math.abs(radius - extent) < 4 && Math.abs(floor - floorY) < 4) return;
@@ -283,8 +489,11 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
       const shellObj = group.getObjectByName("holo-shell");
       if (shellObj) shellObj.scale.setScalar(radius * 1.05);
       buildGrid();
+      if (look.ambient === "streets") buildStreets();
     },
     setRings(radii) {
+      lastRadii = radii;
+      buildStructure(radii);
       if (!rings) return;
       for (const child of [...rings.children]) {
         rings.remove(child);
@@ -304,6 +513,7 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
       scene.environment = previousEnv;
       scene.environmentIntensity = previousEnvIntensity;
       for (const d of disposables) d.dispose();
+      if (structure) clear(structure);
       group.traverse((o) => {
         const m = o as THREE.Mesh;
         m.geometry?.dispose?.();
