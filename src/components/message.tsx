@@ -2,6 +2,7 @@
 
 import { memo, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import { stripFeelingTag } from "@/lib/mood";
 import remarkGfm from "remark-gfm";
 import { isToolUIPart, getToolName } from "ai";
 import {
@@ -233,10 +234,12 @@ export const Message = memo(function Message({
   onRegenerate?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const text = message.parts
-    .map((p) => (p.type === "text" ? p.text : ""))
-    .join("\n\n")
-    .trim();
+  const text = stripFeelingTag(
+    message.parts
+      .map((p) => (p.type === "text" ? p.text : ""))
+      .join("\n\n")
+      .trim(),
+  );
 
   if (message.role === "user") {
     return (
@@ -248,14 +251,18 @@ export const Message = memo(function Message({
     );
   }
 
-  const isEmpty = message.parts.every((p) => p.type === "step-start" || (p.type === "text" && !p.text));
+  const isEmpty = message.parts.every((p) => p.type === "step-start" || (p.type === "text" && !stripFeelingTag(p.text)));
 
   return (
     <div className="group flex gap-3 animate-fade-in">
       <div className="mt-1 size-7 shrink-0 rounded-full orb" aria-hidden />
       <div className="min-w-0 flex-1">
         {message.parts.map((part, k) => {
-          if (part.type === "text") return part.text ? <Markdown key={k} text={part.text} /> : null;
+          if (part.type === "text") {
+            // His feeling tag is for the app, not for reading.
+            const shown = stripFeelingTag(part.text);
+            return shown ? <Markdown key={k} text={shown} /> : null;
+          }
           if (part.type === "reasoning" && part.text) {
             return (
               <details key={k} className="my-1.5 text-xs text-ink-400">

@@ -146,15 +146,16 @@ export function createTowerAmbient(light: boolean): TowerAmbient {
   group.add(segments(streets, LINE(0xc9ccd6, light ? 0.3 : 0.26)));
   group.add(segments(river, LINE(0x7d9bd0, 0.6)));
 
-  // Fine dust in the box: round motes of different sizes and brightness.
-  const dustCount = light ? 700 : 1400;
+  // Very faint dust in the box, well below any memory, so every visible
+  // sphere is a real memory.
+  const dustCount = light ? 250 : 450;
   const dust = new Float32Array(dustCount * 3);
   const dustSize = new Float32Array(dustCount);
   const dustAlpha = new Float32Array(dustCount);
   for (let i = 0; i < dustCount; i++) {
     dust.set([rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1], i * 3);
-    dustSize[i] = 0.6 + Math.pow(rand(), 3) * 1.8;
-    dustAlpha[i] = 0.25 + rand() * 0.75;
+    dustSize[i] = 0.5 + Math.pow(rand(), 3) * 0.6;
+    dustAlpha[i] = 0.2 + rand() * 0.5;
   }
   const dustGeometry = new THREE.BufferGeometry();
   dustGeometry.setAttribute("position", new THREE.BufferAttribute(dust, 3));
@@ -162,7 +163,7 @@ export function createTowerAmbient(light: boolean): TowerAmbient {
   dustGeometry.setAttribute("alpha", new THREE.BufferAttribute(dustAlpha, 1));
   const motes = new THREE.Points(
     dustGeometry,
-    trackDots(createDotMaterial({ color: 0xe8dcc0, size: 1.15, opacity: 0.42 })),
+    trackDots(createDotMaterial({ color: 0xe8dcc0, size: 0.9, opacity: 0.16 })),
   );
   motes.frustumCulled = false;
   motes.raycast = () => undefined;

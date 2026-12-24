@@ -5,6 +5,7 @@ import { errorResponse, readJson } from "@/lib/http";
 import { buildMemoryContext, isMockMode } from "@/lib/mind/service";
 import { effectiveModelId, friendlyModelError } from "@/lib/ai/models";
 import { getStore } from "@/lib/mind/store";
+import { parseFeelingTag } from "@/lib/mood";
 import { conversationIdSchema } from "@/lib/mind/types";
 
 export const maxDuration = 120;
@@ -31,7 +32,10 @@ export async function POST(req: Request) {
   try {
     const { id, messages } = bodySchema.parse(await readJson(req));
     const store = await getStore();
-    const settings = await store.getSettings();
+    const [settings, mood] = await Promise.all([
+      store.getSettings(),
+      store.listMoods(1).then((m) => m[0] ?? null).catch(() => null),
+    ]);
     const demo = isMockMode();
 
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
@@ -42,7 +46,7 @@ export async function POST(req: Request) {
       return { hits: [], links: [], text: "" };
     });
 
-    const agent = createMindAgent({ settings, memoryContext: memory.text, demo });
+    const agent = createMindAgent({ settings, memoryContext: memory.text, demo, mood });
     const firstUser = messages.find((m) => m.role === "user");
 
     return createAgentUIStreamResponse({
@@ -58,11 +62,16 @@ export async function POST(req: Request) {
             model: demo ? "demo" : effectiveModelId(settings.model),
             demo,
             createdAt: Date.now(),
+            mood,
           };
         }
         return undefined;
       },
       onEnd: async ({ messages: finalMessages }) => {
+        // How he feels after this reply, from the hidden tag at its end.
+        const reply = textOf(finalMessages.findLast((m) => m.role === "assistant"));
+        const feeling = parseFeelingTag(reply);
+        if (feeling) await store.addMood(feeling, "chat").catch((err) => console.error("[mindmahp] mood save failed", err));
         try {
           await store.saveConversation(id, titleFrom(textOf(firstUser)), finalMessages as MindUIMessage[]);
         } catch (err) {

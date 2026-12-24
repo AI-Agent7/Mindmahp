@@ -1,6 +1,7 @@
 import "server-only";
 import { ToolLoopAgent, isStepCount, type InferAgentUIMessage } from "ai";
 import type { Settings } from "@/lib/mind/types";
+import { feelingRules, type Mood } from "@/lib/mood";
 import { createDemoModel } from "./demo-model";
 import { aiProvider, resolveChatModel } from "./models";
 import { createMindTools, createWebTools, isWebSearchEnabled } from "./tools";
@@ -11,9 +12,11 @@ export interface AgentOptions {
   /** Pre-recalled memories (markdown list) relevant to the latest message. */
   memoryContext: string;
   demo: boolean;
+  /** How he feels coming into this turn. */
+  mood?: Mood | null;
 }
 
-export function buildInstructions({ settings, memoryContext }: Omit<AgentOptions, "demo">) {
+export function buildInstructions({ settings, memoryContext, mood = null }: Omit<AgentOptions, "demo">) {
   const today = new Date().toISOString().slice(0, 10);
   const memoryPolicy = settings.autoMemory
     ? `- Keep your mindmap up to date on your own. When the user shares something durable (who they are, people in their life, projects, goals, preferences, decisions, important facts), save it with \`remember\` in ONE batched call, linking new nodes to related existing ones.
@@ -33,16 +36,18 @@ ${memoryPolicy}
 ## Style
 - Be warm, direct and genuinely useful. Use Markdown when it helps (lists, code blocks, tables).
 ${settings.instructions.trim() ? `\n## Custom instructions from the user (these take priority)\n${settings.instructions.trim()}\n` : ""}
+${feelingRules(mood)}
+
 ## Memories relevant to this turn
 ${memoryContext || "(none yet: the mindmap has nothing related to this message)"}`;
 }
 
-export function createMindAgent({ settings, memoryContext, demo }: AgentOptions) {
+export function createMindAgent({ settings, memoryContext, demo, mood }: AgentOptions) {
   const tools = { ...createMindTools(), ...createWebTools() };
   const chat = demo ? null : resolveChatModel(settings.model);
   return new ToolLoopAgent({
     model: chat ? chat.model : createDemoModel(),
-    instructions: buildInstructions({ settings, memoryContext }),
+    instructions: buildInstructions({ settings, memoryContext, mood }),
     tools,
     activeTools: (Object.keys(tools) as Array<keyof typeof tools>).filter(
       (name) => name !== "webSearch" || isWebSearchEnabled(),
@@ -67,6 +72,8 @@ export interface MessageMetadata {
   model?: string;
   demo?: boolean;
   createdAt?: number;
+  /** How he felt coming into this turn (the reply's own feeling is in its tag). */
+  mood?: Mood | null;
 }
 
 export type MindAgent = ReturnType<typeof createMindAgent>;

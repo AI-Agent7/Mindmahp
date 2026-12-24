@@ -1,3 +1,4 @@
+import type { Mood, MoodReport } from "@/lib/mood";
 import "server-only";
 import { createClient, type PostgrestError, type SupabaseClient } from "@supabase/supabase-js";
 import type { EdgeRecordInput, MindStore, NodeRecordInput } from "./store";
@@ -14,6 +15,8 @@ import {
   type SearchHit,
   type Settings,
   type Thought,
+  type ThoughtInput,
+  type ThoughtKind,
   type ThoughtTrigger,
 } from "./types";
 
@@ -325,18 +328,24 @@ export class SupabaseStore implements MindStore {
   async listThoughts(limit: number): Promise<Thought[]> {
     const { data, error } = await this.db
       .from("thoughts")
-      .select("id,text,node_ids,trigger,created_at")
+      .select(THOUGHT_COLS)
       .order("created_at", { ascending: false })
       .limit(limit);
     if (error) fail(error);
     return data.map(toThought);
   }
 
-  async addThought(input: { text: string; nodeIds: string[]; trigger: ThoughtTrigger }) {
+  async addThought(input: ThoughtInput) {
     const { data, error } = await this.db
       .from("thoughts")
-      .insert({ text: input.text, node_ids: input.nodeIds, trigger: input.trigger })
-      .select("id,text,node_ids,trigger,created_at")
+      .insert({
+        text: input.text,
+        node_ids: input.nodeIds,
+        trigger: input.trigger,
+        kind: input.kind ?? "memory",
+        feeling: input.feeling ?? null,
+      })
+      .select(THOUGHT_COLS)
       .single();
     if (error) fail(error);
     return toThought(data);
@@ -351,13 +360,54 @@ export class SupabaseStore implements MindStore {
     if (last.error) fail(last.error);
     return { count: recent.count ?? 0, lastAt: (last.data?.created_at as string | undefined) ?? null };
   }
+
+  async listMoods(limit: number): Promise<Mood[]> {
+    const { data, error } = await this.db
+      .from("moods")
+      .select(MOOD_COLS)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (error) fail(error);
+    return data.map(toMood);
+  }
+
+  async addMood(report: MoodReport, source: Mood["source"]) {
+    const { data, error } = await this.db
+      .from("moods")
+      .insert({ feeling: report.feeling, intensity: report.intensity, reason: report.reason, source })
+      .select(MOOD_COLS)
+      .single();
+    if (error) fail(error);
+    return toMood(data);
+  }
 }
+
+const THOUGHT_COLS = "id,text,node_ids,trigger,kind,feeling,created_at";
+const MOOD_COLS = "feeling,intensity,reason,source,created_at";
+
+interface MoodRow {
+  feeling: string;
+  intensity: number;
+  reason: string;
+  source: Mood["source"];
+  created_at: string;
+}
+
+const toMood = (r: MoodRow): Mood => ({
+  feeling: r.feeling as Mood["feeling"],
+  intensity: r.intensity,
+  reason: r.reason,
+  source: r.source,
+  createdAt: r.created_at,
+});
 
 interface ThoughtRow {
   id: string;
   text: string;
   node_ids: string[] | null;
   trigger: ThoughtTrigger;
+  kind: ThoughtKind | null;
+  feeling: string | null;
   created_at: string;
 }
 
@@ -366,5 +416,7 @@ const toThought = (r: ThoughtRow): Thought => ({
   text: r.text,
   nodeIds: r.node_ids ?? [],
   trigger: r.trigger,
+  kind: r.kind ?? "memory",
+  feeling: r.feeling ?? null,
   createdAt: r.created_at,
 });
