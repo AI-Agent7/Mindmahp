@@ -2,27 +2,18 @@
 
 import { generateId } from "ai";
 import { useCallback, useEffect, useState } from "react";
-import {
-  MessageSquarePlus,
-  PanelLeft,
-  PanelRight,
-  Settings2,
-  Trash2,
-  Network,
-  MessageCircle,
-  X,
-  Rows2,
-} from "lucide-react";
+import { MessageSquarePlus, Trash2, X } from "lucide-react";
 import type { MindUIMessage } from "@/lib/ai/agent";
 import { api } from "@/lib/client/api";
 import { DEFAULT_SETTINGS, type ConversationSummary, type Settings } from "@/lib/mind/types";
 import { Chat } from "./chat";
-import { IconButton, MapPanel } from "./map-panel";
+import { IconButton } from "./map-panel";
 import { MindProvider, useMind } from "./mind-provider";
 import { SettingsDialog } from "./settings-dialog";
-import { ThoughtsPanel } from "./thoughts-panel";
-import { MoodBadge } from "./mood-badge";
 import { ThoughtsProvider } from "./thoughts-provider";
+import { type Slots } from "./layouts/parts";
+import { MissionLayout } from "./layouts/views";
+
 
 function writeConversationId(id: string) {
   const url = new URL(window.location.href);
@@ -80,18 +71,8 @@ function Shell({
     id: initialConversationId,
     messages: isNewConversation ? [] : null,
   });
-  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebar, setMobileSidebar] = useState(false);
-  const [mapOpen, setMapOpen] = useState(true);
-  const [mapExpanded, setMapExpanded] = useState(false);
-  // On a phone the map sits above the chat by default, so it can be watched
-  // growing while you talk; Chat or Map alone are one tap away.
-  const [mobileTab, setMobileTab] = useState<"chat" | "both" | "map">("both");
-  // Thoughts: a section under the map on wide screens, a strip above the chat on phones.
-  const [thoughtsOpen, setThoughtsOpen] = useState(true);
-  const [phoneThoughtsOpen, setPhoneThoughtsOpen] = useState(false);
   const keyboardOpen = useKeyboardOpen();
-  const phoneThoughtsExpanded = phoneThoughtsOpen && !keyboardOpen;
 
   const loadConversations = useCallback(() => {
     api.conversations().then(setConversations).catch(() => undefined);
@@ -112,7 +93,6 @@ function Shell({
     (id: string) => {
       writeConversationId(id);
       setMobileSidebar(false);
-      setMobileTab("chat");
       setActive({ id, messages: null });
       loadMessages(id);
     },
@@ -124,7 +104,6 @@ function Shell({
     writeConversationId(id);
     setActive({ id, messages: [] });
     setMobileSidebar(false);
-    setMobileTab("chat");
   }, []);
 
   // Initial load: settings, chat list, and the conversation from the URL.
@@ -186,84 +165,8 @@ function Shell({
     </nav>
   );
 
-  const badges = (
-    <div className="hidden items-center gap-1.5 sm:flex">
-      {status?.demo && (
-        <span
-          title="No AI Gateway key is set, so replies are scripted. Add AI_GATEWAY_API_KEY to use a real model."
-          className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[11px] font-medium text-amber-200"
-        >
-          Demo mode
-        </span>
-      )}
-      {status?.storage === "local" && (
-        <span
-          title="Memory is saved to .data/mind.json. Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to use Supabase."
-          className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[11px] text-ink-300"
-        >
-          Local memory
-        </span>
-      )}
-    </div>
-  );
-
-  return (
-    <div className="app-backdrop flex h-dvh flex-col pb-[env(safe-area-inset-bottom)]">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-white/5 px-2.5">
-        <IconButton label="Toggle chats" onClick={() => setSidebarOpen((v) => !v)} className="hidden md:grid">
-          <PanelLeft className="size-4" />
-        </IconButton>
-        <IconButton label="Open chats" onClick={() => setMobileSidebar(true)} className="md:hidden">
-          <PanelLeft className="size-4" />
-        </IconButton>
-        <MoodBadge botName={settings.botName} />
-        {badges}
-
-        <div className="ml-auto flex items-center gap-1">
-          <div className="mr-1 flex rounded-lg bg-white/5 p-0.5 md:hidden" role="tablist">
-            {(
-              [
-                ["chat", "Chat", MessageCircle],
-                ["both", "Both", Rows2],
-                ["map", "Map", Network],
-              ] as const
-            ).map(([t, label, Icon]) => (
-              <button
-                key={t}
-                role="tab"
-                aria-selected={mobileTab === t}
-                aria-label={t === "both" ? "Map and chat together" : label}
-                onClick={() => setMobileTab(t)}
-                className={`flex h-7 items-center gap-1 rounded-md px-2 text-xs ${mobileTab === t ? "bg-white/10 text-white" : "text-ink-400"}`}
-              >
-                <Icon className="size-3.5" />
-                {label}
-              </button>
-            ))}
-          </div>
-          <IconButton label="Customize bot" onClick={() => setSettingsOpen(true)}>
-            <Settings2 className="size-4" />
-          </IconButton>
-          <IconButton label={mapOpen ? "Hide mindmap" : "Show mindmap"} onClick={() => setMapOpen((v) => !v)} className="hidden md:grid" active={mapOpen}>
-            <PanelRight className="size-4" />
-          </IconButton>
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        {sidebarOpen && (
-          <aside className="hidden w-64 shrink-0 border-r border-white/5 md:block">{sidebar}</aside>
-        )}
-
-        {mobileTab !== "map" && (
-          <div
-            className={`order-2 min-h-0 overflow-hidden md:hidden ${phoneThoughtsExpanded ? (mobileTab === "both" ? "h-[30%] shrink-0" : "h-[45%] shrink-0") : ""}`}
-          >
-            <ThoughtsPanel compact expanded={phoneThoughtsExpanded} onToggle={() => setPhoneThoughtsOpen((v) => !v)} />
-          </div>
-        )}
-
-        <main className={`order-3 min-h-0 min-w-0 flex-1 md:order-none ${mobileTab === "map" ? "hidden md:block" : ""}`}>
+  const chat = (
+    <>
           {active.messages ? (
             <Chat
               key={active.id}
@@ -277,34 +180,25 @@ function Shell({
               <div className="size-8 rounded-full orb animate-pulse-soft" aria-label="Loading conversation" />
             </div>
           )}
-        </main>
+    </>
+  );
 
-        {(mapOpen || mobileTab !== "chat") && (
-          <div
-            className={`order-1 min-h-0 min-w-0 border-white/5 bg-ink-950/40 md:order-none md:border-l ${
-              mobileTab === "map"
-                ? "flex-1 md:flex-none"
-                : mobileTab === "both"
-                  ? `${keyboardOpen ? "h-[34%]" : phoneThoughtsExpanded ? "h-[32%]" : "h-[46%]"} shrink-0 border-b md:h-auto md:border-b-0`
-                  : "hidden md:block"
-            } ${mapOpen ? (mapExpanded ? "md:w-[62%]" : "md:w-[42%]") : "md:hidden"} transition-[width] duration-300`}
-          >
-            <div className="flex h-full min-h-0 flex-col">
-              <div className="min-h-0 flex-1">
-                <MapPanel expanded={mapExpanded} onToggleExpanded={() => setMapExpanded((v) => !v)} />
-              </div>
-              <div
-                className={`hidden shrink-0 border-t border-white/5 md:block ${thoughtsOpen ? "h-[40%] min-h-56" : "h-9"} transition-[height] duration-300`}
-              >
-                <ThoughtsPanel expanded={thoughtsOpen} onToggle={() => setThoughtsOpen((v) => !v)} />
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
+
+  const slots: Slots = {
+    chat,
+    sidebar,
+    botName: settings.botName,
+    keyboardOpen,
+    openChats: () => setMobileSidebar(true),
+    openSettings: () => setSettingsOpen(true),
+  };
+
+  return (
+    <>
+      <MissionLayout slots={slots} />
 
       {mobileSidebar && (
-        <div className="fixed inset-0 z-40 md:hidden" onClick={() => setMobileSidebar(false)}>
+        <div className="theme-dark fixed inset-0 z-40" onClick={() => setMobileSidebar(false)}>
           <div className="absolute inset-0 bg-black/60" />
           <aside className="panel absolute inset-y-0 left-0 w-72 animate-fade-in" onClick={(e) => e.stopPropagation()}>
             <div className="flex justify-end p-2">
@@ -324,6 +218,6 @@ function Shell({
         onClose={() => setSettingsOpen(false)}
         onSaved={setSettings}
       />
-    </div>
+    </>
   );
 }

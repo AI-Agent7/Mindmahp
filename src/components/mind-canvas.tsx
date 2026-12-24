@@ -11,12 +11,54 @@ import { HIGHLIGHT_MS, useMind } from "./mind-provider";
 import { createLinkString, type LinkString } from "./mind3d/links";
 import { seeded } from "./mind3d/visuals";
 import { HALF_HEIGHT_PER_SPACING, createTowerAmbient, layerSpacing, type TowerAmbient } from "./mind3d/tower";
-import { createMemoryVisual, memoryColor, type MapStyle, type MemoryVisual } from "./mind3d/memory";
-import { NETWORK_BACKGROUND, createNetworkAmbient, type NetworkAmbient } from "./mind3d/network";
+import { memoryColor, type MemoryVisual } from "./mind3d/memory";
+import { createNetworkAmbient, type NetworkAmbient } from "./mind3d/network";
+import { LOOKS, lookColor, type LookId } from "./mind3d/looks";
+import { createLookMemory } from "./mind3d/look-memory";
+import { createLookAmbient, type LookAmbient } from "./mind3d/look-ambient";
+import { applyLayout, coreRadius } from "./mind3d/layouts";
 import { maxPixelRatio, setupPipeline, type Pipeline } from "./mind3d/pipeline";
 import { setDotPixelRatio } from "./mind3d/materials";
 
-export type MapView = "tower" | "globe";
+export type MapView = LookId;
+
+/** A stable number from a string, for per-link randomness. */
+const hashSeed = (s: string) => {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
+};
+
+/**
+ * Steps from the most connected memory of each cluster (0 = that memory),
+ * for layouts that grow outward from a root.
+ */
+function depthsFrom(graph: { nodes: MindNode[]; edges: MindEdge[] }) {
+  const adj = new Map<string, string[]>();
+  for (const n of graph.nodes) adj.set(n.id, []);
+  for (const e of graph.edges) {
+    adj.get(e.sourceId)?.push(e.targetId);
+    adj.get(e.targetId)?.push(e.sourceId);
+  }
+  const depth = new Map<string, number>();
+  const byDegree = [...graph.nodes].sort(
+    (a, b) => (adj.get(b.id)?.length ?? 0) - (adj.get(a.id)?.length ?? 0) || a.createdAt.localeCompare(b.createdAt),
+  );
+  for (const root of byDegree) {
+    if (depth.has(root.id)) continue;
+    depth.set(root.id, 0);
+    const queue = [root.id];
+    while (queue.length) {
+      const id = queue.shift()!;
+      for (const next of adj.get(id) ?? []) {
+        if (depth.has(next)) continue;
+        depth.set(next, depth.get(id)! + 1);
+        queue.push(next);
+      }
+    }
+  }
+  return depth;
+}
 
 type NodeData = { id: string; data: MindNode; degree: number; r: number };
 type LinkData = { id: string; data: MindEdge };
@@ -153,8 +195,9 @@ export default function MindCanvas({
   selectedEdgeId?: string | null;
   onSelectEdge?: (id: string | null) => void;
 }) {
-  const tower = view === "tower";
-  const style: MapStyle = tower ? "tower" : "network";
+  const look = LOOKS[view] ?? LOOKS.tower;
+  const tower = look.layout === "tower";
+  const classic = look.id === "tower" || look.id === "globe";
   const { graph: fullGraph, selectedId, select, highlights, focusRequest } = useMind();
   const graph = useMemo(
     () =>
@@ -192,10 +235,13 @@ export default function MindCanvas({
   const born = useRef(new Map<string, number>());
   const firstBuild = useRef(true);
   const networkAmbient = useRef<NetworkAmbient | null>(null);
+  const lookAmbient = useRef<LookAmbient | null>(null);
   const towerAmbient = useRef<TowerAmbient | null>(null);
   const pipeline = useRef<Pipeline | null>(null);
   /** Roughly how far the map reaches from its centre, for fog and detail. */
   const extent = useRef(150);
+  /** Where the ground is, for maps that stand on one. */
+  const floorY = useRef(-100);
   const didFit = useRef(false);
   /** When the person last moved the camera themselves. */
   const lastTouch = useRef(0);
@@ -275,32 +321,35 @@ export default function MindCanvas({
     const scene = g.scene();
     const renderer = g.renderer() as THREE.WebGLRenderer;
     const composer = g.postProcessingComposer();
+    // Each look sets its own glow: the tower barely any, star fields a lot.
     const pipe = setupPipeline(renderer, composer, {
-      // The tower is meant to look drawn, not neon: a whisper of bloom on
-      // the brightest parts only. The lit network has none.
-      bloom: tower ? { strength: 0.3, radius: 0.35, threshold: 0.85 } : null,
-      exposure: tower ? 1 : 0.9,
+      bloom: look.bloom,
+      exposure: look.exposure,
+      tone: look.lightTheme ? "neutral" : "aces",
+      lens: classic ? null : look.lightTheme ? { vignette: 0.12, grain: 0.018 } : { vignette: 0.38, grain: 0.03 },
     });
     pipeline.current = pipe;
     setDotPixelRatio(renderer.getPixelRatio());
     // A narrower lens: spheres near the edges stay round instead of
     // stretching, as they do with a wide-angle view on a tall phone screen.
     const cam = g.camera() as THREE.PerspectiveCamera;
-    cam.fov = 34;
+    cam.fov = look.fov ?? 34;
     cam.updateProjectionMatrix();
 
     // force-graph brings its own flat ambient and top light, which wash out
     // any shading; the network's studio lights replace them, and the
     // tower's own shaders need none.
     (g as unknown as { lights: (list: THREE.Light[]) => void }).lights([]);
-    const tamb = tower ? createTowerAmbient(light) : null;
-    const namb = tower ? null : createNetworkAmbient(scene, renderer, light);
-    if (tower) scene.background = new THREE.Color(BACKGROUND);
-    scene.fog = new THREE.Fog(tower ? BACKGROUND : NETWORK_BACKGROUND, 200, 900);
-    const ambientGroup = (tamb ?? namb)!.group;
+    const tamb = look.ambient === "tower" ? createTowerAmbient(light) : null;
+    const namb = look.id === "globe" ? createNetworkAmbient(scene, renderer, light) : null;
+    const lamb = !tamb && !namb ? createLookAmbient(scene, renderer, look, light) : null;
+    if (tamb) scene.background = new THREE.Color(BACKGROUND);
+    scene.fog = new THREE.Fog(look.background, 200, 900);
+    const ambientGroup = (tamb ?? namb ?? lamb)!.group;
     scene.add(ambientGroup);
     networkAmbient.current = namb;
     towerAmbient.current = tamb;
+    lookAmbient.current = lamb;
 
     const controls = g.controls() as OrbitControls;
     controls.enableDamping = true;
@@ -308,7 +357,7 @@ export default function MindCanvas({
     controls.rotateSpeed = 0.55;
     controls.zoomSpeed = 0.9;
     controls.autoRotate = true;
-    controls.autoRotateSpeed = tower ? 0.32 : 0.4;
+    controls.autoRotateSpeed = tower ? 0.32 : look.layout === "disc" || look.layout === "orbits" ? 0.25 : 0.4;
     controls.minDistance = 12;
     controls.maxDistance = 1600;
     let resume: ReturnType<typeof setTimeout> | undefined;
@@ -340,9 +389,13 @@ export default function MindCanvas({
       pipe.dispose();
       pipeline.current = null;
       namb?.dispose();
+      lamb?.dispose();
+      lookAmbient.current = null;
       scene.fog = null;
       scene.remove(ambientGroup);
     };
+    // Rebuilt only when the canvas is (it is keyed by look).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [light, tower]);
 
   // Tower: memories hang in layers by importance, spread across the box.
@@ -353,6 +406,17 @@ export default function MindCanvas({
   useEffect(() => {
     fullCountRef.current = fullGraph.nodes.length;
   }, [fullGraph.nodes.length]);
+  // Layouts that depend on how memories connect re-shape when that changes.
+  const depths = useMemo(() => (look.layout === "tree" || look.layout === "radial" ? depthsFrom(fullGraph) : null), [fullGraph, look.layout]);
+  const layoutKey = depths
+    ? [...depths.values()].join(",")
+    : look.layout === "orbits" || look.layout === "helix" || look.layout === "street" || look.layout === "spikes"
+      ? fullGraph.nodes.length
+      : 0;
+  const depthRef = useRef(depths);
+  useEffect(() => {
+    depthRef.current = depths;
+  }, [depths]);
   const aspectRef = useRef(aspect);
   useEffect(() => {
     aspectRef.current = aspect;
@@ -362,7 +426,9 @@ export default function MindCanvas({
     if (!g) return;
     // Memories never overlap, whatever their size.
     const few = THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2);
-    g.d3Force("collide", forceCollide<GNode>((n) => n.r * few * 1.25 + 6) as never);
+    // Packed forms (a core, a heat blob) let memories crowd closer.
+    const packed = look.layout === "core" ? 0.8 : 1;
+    g.d3Force("collide", forceCollide<GNode>((n) => (n.r * few * 1.25 * (look.nodeScale ?? 1) + 6) * packed) as never);
     if (tower) {
       g.d3Force("y", forceY<GNode>((n) => (n.data.importance - 3) * spacing).strength(0.55) as never);
       g.d3Force("x", forceX<GNode>(0).strength(0.04) as never);
@@ -376,13 +442,34 @@ export default function MindCanvas({
       );
       return;
     }
-    // The network finds its own shape: linked memories pull into clusters.
-    // Taller than wide on a phone held upright, so it fills the screen.
-    const portrait = aspect < 0.9;
-    g.d3Force("x", forceX<GNode>(0).strength(portrait ? 0.16 : 0.05) as never);
-    g.d3Force("y", forceY<GNode>(0).strength(portrait ? 0.008 : 0.05) as never);
-    g.d3Force("z", forceZ<GNode>(0).strength(0.05) as never);
-  }, [tower, spacing, aspect]);
+    // Every other look gives the mind its own shape (a brain, a galaxy, a
+    // helix...) on top of the usual pull between linked memories. Taller
+    // than wide on a phone held upright, so it fills the screen.
+    const charge = g.d3Force("charge") as unknown as { strength: (n: number) => void } | undefined;
+    const linkForce = g.d3Force("link") as unknown as
+      | { distance: (n: number) => unknown; strength: (n: number) => unknown }
+      | undefined;
+    const rings = applyLayout<GNode>(
+      (name, force) => g.d3Force(name, force as never),
+      look.layout,
+      {
+        count: fullCountRef.current,
+        order: (id) => cache.order(id),
+        depth: (id) => depthRef.current?.get(id) ?? 0,
+        portrait: aspect < 0.9,
+      },
+      charge,
+      linkForce,
+    );
+    lookAmbient.current?.setRings(rings ?? []);
+    // Let the new shape take hold (the engine may not have started yet).
+    try {
+      g.d3ReheatSimulation();
+    } catch {
+      // It starts with these forces anyway.
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tower, spacing, aspect, look.layout, layoutKey]);
 
   // ---- Animation loop ------------------------------------------------------
   useEffect(() => {
@@ -443,6 +530,7 @@ export default function MindCanvas({
       if (camera) camRight.setFromMatrixColumn(camera.matrixWorld, 0);
       towerAmbient.current?.tick(t);
       if (camera) networkAmbient.current?.tick(camera);
+      if (camera) lookAmbient.current?.tick(camera, t);
 
       // Fog that follows the camera: the far side of the map recedes.
       const scene = g?.scene();
@@ -450,7 +538,7 @@ export default function MindCanvas({
         const d = camPos.length();
         const r = extent.current;
         scene.fog.near = Math.max(1, d - r * 0.4);
-        scene.fog.far = d + r * (tower ? 2.4 : 2.8);
+        scene.fog.far = d + r * (tower ? 2.4 : look.ambient === "paper" ? 4 : 2.8);
       }
 
       const nowMs = performance.now();
@@ -465,6 +553,7 @@ export default function MindCanvas({
       for (const h of hls.values()) if (now - h.at < HIGHLIGHT_MS * 0.8) anyActive = true;
       const usingNow = anyActive && !fs && !m;
 
+      const riser = look.node === "riser";
       for (const entry of nodes.current.values()) {
         const hl = hls.get(entry.id);
         const age = hl ? (now - hl.at) / HIGHLIGHT_MS : 1;
@@ -481,6 +570,14 @@ export default function MindCanvas({
         entry.group.getWorldPosition(tmp);
         const dist = tmp.distanceTo(camPos);
         toCam.copy(camPos).sub(tmp).normalize();
+        if (riser) {
+          // Street rise: the line drops from the memory to the map below.
+          const drop = Math.max(0, tmp.y - floorY.current) / Math.max(0.001, entry.group.scale.y);
+          const stem = entry.group.getObjectByName("stem");
+          const foot = entry.group.getObjectByName("foot");
+          if (stem) stem.scale.y = drop;
+          if (foot) foot.position.y = -drop;
+        }
         entry.visual.animate({
           time: t,
           alpha: dimmed ? 0.14 : usingNow && active === 0 && !isSel ? 0.28 : 1,
@@ -611,7 +708,7 @@ export default function MindCanvas({
         const active = hl ? Math.max(0, 1 - (now - hl.at) / HIGHLIGHT_MS) : 0;
         const isEdge = id === edgeId;
         const lit = touches || isEdge;
-        const base = fs ? (lit ? 0.9 : 0.1) : inMatch ? (usingNow && active === 0 && !lit ? 0.18 : tower ? 0.55 : 0.6) : 0.1;
+        const base = fs ? (lit ? 0.9 : 0.1) : inMatch ? (usingNow && active === 0 && !lit ? 0.18 : look.lineOpacity) : 0.1;
         if (canvasSize) bundle.setResolution(canvasSize.x, canvasSize.y);
         // A new link draws itself from one memory to the other.
         const grow = growOf(id, 1100);
@@ -631,6 +728,7 @@ export default function MindCanvas({
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [light, tower]);
 
   // ---- Object factories ----------------------------------------------------
@@ -643,14 +741,14 @@ export default function MindCanvas({
       for (const el of previous?.group.userData.facetEls ?? []) (el as HTMLElement).remove();
       // Memories read larger while there are only a few of them.
       const few = THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2);
-      const radius = n.r * (tower ? few : few * 0.95);
-      const visual = createMemoryVisual(n.data, radius, style, light);
+      const radius = n.r * (tower ? few : few * 0.95) * (look.nodeScale ?? 1);
+      const visual = createLookMemory(n.data, radius, look, light);
       visual.group.userData.facetEls = [...visual.group.children]
         .filter((c): c is CSS2DObject => c instanceof CSS2DObject)
         .map((c) => c.element);
       const label = document.createElement("div");
       label.className = "mind-label";
-      label.dataset.style = style;
+      label.dataset.style = look.labels === "tag" ? "network" : look.labels === "plain" ? "tower" : look.labels;
       label.textContent = n.data.label.length > 32 ? `${n.data.label.slice(0, 31)}…` : n.data.label;
       label.style.opacity = "0";
       // Anchored at the memory's centre; the placement pass puts it beside.
@@ -685,9 +783,29 @@ export default function MindCanvas({
     (l: GLink) => {
       const s = cache.get(linkEnd(l.source)!);
       const t = cache.get(linkEnd(l.target)!);
-      const color = (n: GNode | undefined) => (n ? memoryColor(style, n.data.importance) : new THREE.Color("#c9c0b6"));
+      const color = (n: GNode | undefined) =>
+        !n
+          ? new THREE.Color("#c9c0b6")
+          : classic
+            ? memoryColor(tower ? "tower" : "network", n.data.importance)
+            : new THREE.Color(lookColor(look, n.data.importance));
       // One stored connection, one string.
-      const bundle = createLinkString(color(s), color(t), tower ? "tower" : "network", l.data.weight ?? 1);
+      const bundle = createLinkString(
+        color(s),
+        color(t),
+        {
+          curve: look.curve,
+          thread: look.thread,
+          threadMix: look.threadMix,
+          light: look.light,
+          width: look.lineWidth,
+          activeColor: look.activeColor,
+          additive: look.additive,
+          bellyMix: tower,
+          seed: hashSeed(l.id),
+        },
+        l.data.weight ?? 1,
+      );
       bundle.object.userData = { source: l.data.sourceId, target: l.data.targetId, id: l.id };
       if (!born.current.has(l.id)) {
         // Draw after both memories have appeared.
@@ -754,11 +872,11 @@ export default function MindCanvas({
       startV.current.set(coords.start.x, coords.start.y, coords.start.z);
       endV.current.set(coords.end.x, coords.end.y, coords.end.z);
       // The memories' drawn radius, so the string ends at their surface.
-      const k = THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2) * (tower ? 1 : 0.95);
+      const k = THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2) * (tower ? 1 : 0.95) * (look.nodeScale ?? 1);
       bundle.update(startV.current, endV.current, (s?.r ?? 4) * k, (t?.r ?? 4) * k);
       return true;
     },
-    [cache, tower],
+    [cache, tower, look.nodeScale],
   );
 
   // Globe follows the extent of the map.
@@ -777,11 +895,15 @@ export default function MindCanvas({
       return;
     }
     let max = 0;
+    let floor = 0;
     for (const n of data.nodes) {
       const d = Math.hypot(n.x ?? 0, n.y ?? 0, n.z ?? 0) + n.r * 6;
       if (d > max) max = d;
+      floor = Math.min(floor, (n.y ?? 0) - n.r * 4);
     }
     extent.current = Math.max(60, max);
+    floorY.current = floor - 18;
+    lookAmbient.current?.setExtent(extent.current, floor - 18);
   }, [data.nodes, tower, spacing]);
 
   // ---- Camera --------------------------------------------------------------
@@ -801,9 +923,13 @@ export default function MindCanvas({
         const center = new THREE.Vector3();
         for (const n of pts) center.add(new THREE.Vector3(n.x, n.y, n.z));
         center.divideScalar(pts.length);
-        let radius = 20;
+        // Frame the whole structure too (the core's great ring).
+        // How big memories are drawn compared with their simulated size.
+        const drawn =
+          THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2) * (look.nodeScale ?? 1) * (look.node === "heat" ? 1.9 : 0.6);
+        let radius = look.layout === "core" && look.ambient === "ring" ? coreRadius(fullCountRef.current) * 2.75 : 20;
         for (const n of pts) {
-          const d = center.distanceTo(new THREE.Vector3(n.x, n.y, n.z)) + n.r * 1.6;
+          const d = center.distanceTo(new THREE.Vector3(n.x, n.y, n.z)) + n.r * 1.6 * drawn;
           if (d > radius) radius = d;
         }
         const camera = g.camera() as THREE.PerspectiveCamera;
@@ -812,10 +938,21 @@ export default function MindCanvas({
         const halfH = Math.atan(Math.tan(halfV) * aspect);
         // A little extra room across, where the name tags sit.
         const half = Math.min(halfV * 0.94, halfH * 0.8);
-        const dist = radius / Math.sin(half);
+        let dist = radius / Math.sin(half);
+        if (look.elevation !== undefined && look.layout === "radial") {
+          // A tilted map is foreshortened top to bottom, so it can come
+          // closer than its bounding sphere allows and fill the frame.
+          const squash = Math.max(0.5, Math.sin(look.elevation));
+          dist = Math.max(radius / Math.sin(halfH * 0.86), (radius * squash) / Math.sin(halfV * 0.94));
+        }
         const dir = camera.position.clone().sub(center);
         if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
         dir.normalize();
+        if (look.elevation !== undefined) {
+          // Flat shapes (a galaxy, a solar system) are seen from above, at an angle.
+          const az = Math.atan2(dir.x, dir.z);
+          dir.set(Math.sin(az) * Math.cos(look.elevation), Math.sin(look.elevation), Math.cos(az) * Math.cos(look.elevation));
+        }
         const cam = center.clone().addScaledVector(dir, dist);
         g.cameraPosition({ x: cam.x, y: cam.y, z: cam.z }, { x: center.x, y: center.y, z: center.z }, ms);
         return;
@@ -875,6 +1012,7 @@ export default function MindCanvas({
       const cam = target.clone().addScaledVector(dir, dist);
       g.cameraPosition({ x: cam.x, y: cam.y, z: cam.z }, { x: target.x, y: target.y, z: target.z }, ms);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [tower, width, height],
   );
 
@@ -949,7 +1087,7 @@ export default function MindCanvas({
       width={width}
       height={height}
       graphData={data}
-      backgroundColor={tower ? BACKGROUND : NETWORK_BACKGROUND}
+      backgroundColor={tower ? BACKGROUND : look.background}
       showNavInfo={false}
       controlType="orbit"
       extraRenderers={extraRenderers}

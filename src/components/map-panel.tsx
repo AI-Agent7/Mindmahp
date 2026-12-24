@@ -2,45 +2,14 @@
 
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Box, Globe, Maximize2, Minimize2, Plus, Scan, Search, Sparkles } from "lucide-react";
+import { Maximize2, Minimize2, Plus, Scan, Search, Sparkles } from "lucide-react";
 import { api } from "@/lib/client/api";
 import { useMind } from "./mind-provider";
 import { NodeInspector } from "./node-inspector";
 import { LinkInspector, Playback, useGrowthSteps, visibleAt } from "./map-extras";
-import type { MapView } from "./mind-canvas";
 import { NETWORK_COLORS, TOWER_COLORS } from "./mind3d/memory";
-
-const VIEW_KEY = "mindmahp:map-view";
-
-/** The chosen map style, remembered on this device. */
-const viewStore = (() => {
-  const listeners = new Set<() => void>();
-  let current: MapView | null = null;
-  return {
-    get(): MapView {
-      if (current) return current;
-      try {
-        current = localStorage.getItem(VIEW_KEY) === "globe" ? "globe" : "tower";
-      } catch {
-        current = "tower";
-      }
-      return current;
-    },
-    set(next: MapView) {
-      current = next;
-      try {
-        localStorage.setItem(VIEW_KEY, next);
-      } catch {
-        // Not remembered, but still switched.
-      }
-      listeners.forEach((l) => l());
-    },
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-  };
-})();
+import { LOOKS, type LookId } from "./mind3d/looks";
+import { LOOK_SHORT, layoutById, lookStore, type LayoutId } from "./layouts/config";
 
 const MindCanvas = dynamic(() => import("./mind-canvas"), {
   ssr: false,
@@ -63,12 +32,49 @@ function useSize<T extends HTMLElement>() {
   return [ref, size] as const;
 }
 
+/** Switches between a layout's two mind maps. */
+export function LookSwitch({ layout, className = "" }: { layout: LayoutId; className?: string }) {
+  const store = lookStore(layout);
+  const looks = layoutById(layout).looks;
+  const view = useSyncExternalStore(store.subscribe, store.get, () => looks[0]);
+  return (
+    <div role="radiogroup" aria-label="Map style" className={`flex shrink-0 rounded-lg bg-white/[0.06] p-0.5 ${className}`}>
+      {looks.map((value) => (
+        <button
+          key={value}
+          type="button"
+          role="radio"
+          aria-checked={view === value}
+          aria-label={`${LOOKS[value].name} map`}
+          title={LOOKS[value].blurb}
+          onClick={() => store.set(value)}
+          className={`h-7 rounded-md px-2 text-[11px] font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-glow-violet/60 ${
+            view === value ? "bg-white/15 text-white" : "text-ink-300 hover:text-white"
+          }`}
+        >
+          {LOOK_SHORT[value]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function MapPanel({
-  expanded,
+  layout = "mission",
+  chrome = "full",
+  expanded = false,
   onToggleExpanded,
+  playback = true,
+  controlsClassName = "right-2 top-2",
 }: {
-  expanded: boolean;
-  onToggleExpanded: () => void;
+  layout?: LayoutId;
+  /** full: a header with search and tools. minimal: just the map, with a small switch floating on it. */
+  chrome?: "full" | "minimal";
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
+  playback?: boolean;
+  /** Where the floating switch sits in minimal chrome. */
+  controlsClassName?: string;
 }) {
   const { graph, loading, error, selectedId, select, refresh, focus } = useMind();
   const [ref, size] = useSize<HTMLDivElement>();
@@ -82,8 +88,9 @@ export function MapPanel({
   const steps = useGrowthSteps(graph);
   const visible = useMemo(() => visibleAt(steps, step), [steps, step]);
   const compact = size.height > 0 && size.height < 430;
-  const view = useSyncExternalStore(viewStore.subscribe, viewStore.get, () => "tower" as MapView);
-  const chooseView = viewStore.set;
+  const store = lookStore(layout);
+  const view: LookId = useSyncExternalStore(store.subscribe, store.get, () => layoutById(layout).looks[0]);
+  const minimal = chrome === "minimal";
 
   async function addNode(e: React.FormEvent) {
     e.preventDefault();
@@ -103,6 +110,7 @@ export function MapPanel({
 
   return (
     <section className="relative flex h-full min-h-0 flex-col" aria-label="Mindmap">
+      {!minimal && (
       <header className="flex items-center gap-2 border-b border-white/5 px-3 py-2.5">
         <div className="flex items-center gap-2 pl-1 pr-2">
           <Sparkles className="size-4 text-glow-violet" aria-hidden />
@@ -129,41 +137,22 @@ export function MapPanel({
             className="h-8 w-full rounded-lg border border-white/5 bg-white/[0.03] pl-8 pr-2 text-xs text-ink-100 placeholder:text-ink-400 focus:border-glow-violet/50 focus:outline-none"
           />
         </label>
-        <div role="radiogroup" aria-label="Map style" className="flex shrink-0 rounded-lg bg-white/[0.04] p-0.5">
-          {(
-            [
-              ["tower", "Tower view", Box],
-              ["globe", "Network view", Globe],
-            ] as const
-          ).map(([value, label, Icon]) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={view === value}
-              aria-label={label}
-              title={label}
-              onClick={() => chooseView(value)}
-              className={`grid size-7 place-items-center rounded-md transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-glow-violet/60 ${
-                view === value ? "bg-white/10 text-white" : "text-ink-400 hover:text-white"
-              }`}
-            >
-              <Icon className="size-3.5" />
-            </button>
-          ))}
-        </div>
+        <LookSwitch layout={layout} />
         <IconButton label="Add a node" onClick={() => setAdding((v) => !v)}>
           <Plus className="size-4" />
         </IconButton>
         <IconButton label="Fit to screen" onClick={() => setFitNonce(Date.now())}>
           <Scan className="size-4" />
         </IconButton>
-        <IconButton label={expanded ? "Shrink map" : "Expand map"} onClick={onToggleExpanded} className="hidden md:grid">
-          {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-        </IconButton>
+        {onToggleExpanded && (
+          <IconButton label={expanded ? "Shrink map" : "Expand map"} onClick={onToggleExpanded} className="hidden md:grid">
+            {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          </IconButton>
+        )}
       </header>
+      )}
 
-      {adding && (
+      {adding && !minimal && (
         <form onSubmit={addNode} className="flex items-center gap-2 border-b border-white/5 px-3 py-2 animate-fade-in">
           <input
             autoFocus
@@ -212,7 +201,26 @@ export function MapPanel({
           </div>
         )}
 
-        {graph.nodes.length > 0 && !selectedId && !compact && (
+        {minimal && (
+          <div className={`absolute z-10 flex items-center gap-1 ${controlsClassName}`}>
+            <LookSwitch layout={layout} className="bg-ink-950/60 backdrop-blur" />
+            <IconButton label="Fit to screen" onClick={() => setFitNonce(Date.now())} className="bg-ink-950/60 backdrop-blur">
+              <Scan className="size-4" />
+            </IconButton>
+            {onToggleExpanded && (
+              <IconButton
+                label={expanded ? "Back to the chat" : "Full screen map"}
+                onClick={onToggleExpanded}
+                className="bg-ink-950/60 backdrop-blur"
+                active={expanded}
+              >
+                {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+              </IconButton>
+            )}
+          </div>
+        )}
+
+        {graph.nodes.length > 0 && !selectedId && !compact && !minimal && (
           <div className="pointer-events-none absolute left-3 top-3 rounded-lg bg-ink-950/60 px-2.5 py-1.5 text-[11px] text-ink-300 backdrop-blur">
             <div className="flex justify-between gap-6">
               <span>Faint</span>
@@ -221,13 +229,13 @@ export function MapPanel({
             <div
               className="mt-1 h-1 w-40 rounded-full"
               style={{
-                background: `linear-gradient(90deg, ${(view === "tower" ? TOWER_COLORS : NETWORK_COLORS).join(", ")})`,
+                background: `linear-gradient(90deg, ${(view === "tower" ? TOWER_COLORS : view === "globe" ? NETWORK_COLORS : LOOKS[view].palette).join(", ")})`,
               }}
             />
           </div>
         )}
 
-        {graph.nodes.length > 0 && !selectedId && !edgeId && !compact && (
+        {graph.nodes.length > 0 && !selectedId && !edgeId && !compact && playback && (
           <div className="pointer-events-none absolute inset-x-2 bottom-[max(0.5rem,env(safe-area-inset-bottom))] mx-auto max-w-xl">
             <Playback steps={steps} step={step} onStep={setStep} />
           </div>
@@ -238,7 +246,7 @@ export function MapPanel({
       </div>
       {/* Above the chat the map is short: the playback bar gets its own slim
           row under the map instead of covering it. */}
-      {graph.nodes.length > 0 && compact && (
+      {graph.nodes.length > 0 && compact && playback && (
         <div className="border-t border-white/5 px-1.5">
           <Playback steps={steps} step={step} onStep={setStep} compact />
         </div>

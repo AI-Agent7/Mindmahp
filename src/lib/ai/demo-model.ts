@@ -52,16 +52,34 @@ export function extractFacts(text: string): Extracted {
   const rules: Array<[RegExp, string, string, number]> = [
     [/\b[Mm]y name is ([A-Za-z][\w'-]*(?: [A-Z][\w'-]+)?)/, "is_named", "person", 5],
     [/\bi(?:'m| am) (?:building|working on|making) (?:an? |the |my )?([^.,!?]+)/i, "works_on", "project", 4],
-    [/\bi (?:love|like|enjoy|prefer) ([^.,!?]+)/i, "likes", "preference", 3],
-    [/\bi (?:hate|dislike|can't stand) ([^.,!?]+)/i, "dislikes", "preference", 3],
+    [/\bi (?:love|like|enjoy|prefer) ([^.!?]+)/i, "likes", "preference", 3],
+    [/\bi (?:hate|dislike|can't stand) ([^.!?]+)/i, "dislikes", "preference", 3],
     [/\bi live in ([^.,!?]+)/i, "lives_in", "place", 4],
     [/\bi work (?:at|for) ([^.,!?]+)/i, "works_at", "concept", 4],
     [/\bmy (?:goal|plan) is to ([^.,!?]+)/i, "wants_to", "idea", 4],
+    [/\bi (?:play|do|practi[cs]e) ([^.!?]+)/i, "does", "concept", 3],
+    [/\bi (?:have|own|drive) (?:an? |two |three |my )?([^.!?]+)/i, "has", "concept", 3],
+    [/\bmy favou?rite [a-z]+ (?:is|are) ([^.!?]+)/i, "favourite", "preference", 3],
+    [/\bi believe (?:in )?([^.,!?]+)/i, "believes", "idea", 4],
   ];
+  // Lists become separate memories: "I love jazz, steak and fishing".
+  const listy = new Set(["likes", "dislikes", "does", "has", "favourite"]);
+  const seen = new Set<string>();
   for (const [re, relation, kind, importance] of rules) {
-    const m = text.match(re);
-    if (!m) continue;
-    const label = title(m[1]);
+    for (const m of text.matchAll(new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g"))) {
+      const items =
+        relation !== "is_named" && listy.has(relation) ? m[1].split(/\s*,\s*(?:and\s+)?|\s+and\s+|\s+or\s+/i).filter((x) => x.trim().length > 1) : [m[1]];
+      for (const item of items) {
+        const label = title(item);
+        if (relation !== "is_named" && seen.has(label.toLowerCase())) continue;
+        seen.add(label.toLowerCase());
+        addFact(label, m[0], relation, kind, importance);
+      }
+    }
+  }
+  return out;
+
+  function addFact(label: string, said: string, relation: string, kind: string, importance: number) {
     if (relation === "is_named") {
       out.nodes[0] = {
         label: "User",
@@ -70,12 +88,11 @@ export function extractFacts(text: string): Extracted {
         importance: 5,
         tags: ["user"],
       };
-      continue;
+      return;
     }
-    out.nodes.push({ label, summary: `Mentioned by the user: "${m[0].trim()}".`, kind, importance });
+    out.nodes.push({ label, summary: `Mentioned by the user: "${said.trim()}".`, kind, importance });
     out.links.push({ from: "User", relation, to: label });
   }
-  return out;
 }
 
 function textParts(text: string): LanguageModelV4StreamPart[] {
