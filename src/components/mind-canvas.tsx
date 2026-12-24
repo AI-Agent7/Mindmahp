@@ -12,7 +12,7 @@ import { createLinkBundle, seeded, type LinkBundle } from "./mind3d/visuals";
 import { HALF_HEIGHT_PER_SPACING, createTowerAmbient, layerSpacing, type TowerAmbient } from "./mind3d/tower";
 import { createMemoryVisual, memoryColor, type MapStyle, type MemoryVisual } from "./mind3d/memory";
 import { NETWORK_BACKGROUND, createNetworkAmbient, type NetworkAmbient } from "./mind3d/network";
-import { setupPipeline, type Pipeline } from "./mind3d/pipeline";
+import { maxPixelRatio, setupPipeline, type Pipeline } from "./mind3d/pipeline";
 import { setDotPixelRatio } from "./mind3d/materials";
 
 export type MapView = "tower" | "globe";
@@ -384,11 +384,14 @@ export default function MindCanvas({
     const tmp = new THREE.Vector3();
     const toCam = new THREE.Vector3();
     const camRight = new THREE.Vector3();
-    // Full sharpness unless the device really can't keep up: then step down
-    // to 2x, and only then to 1.5x. Smooth beats sharp.
+    // Full sharpness (the screen's own 3x) unless the device can't keep up,
+    // then 2x, never lower: below 2x lines and dust turn visibly soft. Start-up
+    // (building the scene, compiling shaders) is ignored, and once frames are
+    // smooth again it steps back up.
     let frames = 0;
     let since = performance.now();
-    let settled = false;
+    let slow = 0;
+    let fast = 0;
     let labelFrame = 0;
     // ?sharp keeps full resolution whatever the frame rate (for checking).
     const forceSharp = typeof location !== "undefined" && new URLSearchParams(location.search).has("sharp");
@@ -396,21 +399,28 @@ export default function MindCanvas({
       raf = requestAnimationFrame(loop);
       const t = clock.getElapsedTime();
       const g = fg.current;
-      if (!settled && g && !forceSharp) {
+      if (g && !forceSharp && t > 5) {
         frames++;
         const elapsed = performance.now() - since;
         if (elapsed > 2000) {
           const fps = (frames * 1000) / elapsed;
           const ratio = g.renderer().getPixelRatio();
-          const next = fps < 30 && ratio > 1.5 ? (ratio > 2 ? 2 : 1.5) : fps < 45 && ratio > 2 ? 2 : ratio;
+          const max = maxPixelRatio();
+          slow = fps < 40 ? slow + 1 : 0;
+          fast = fps > 56 ? fast + 1 : 0;
+          const next = slow >= 2 && ratio > 2 ? 2 : fast >= 3 && ratio < max ? max : ratio;
           if (next !== ratio) {
             pipeline.current?.setPixelRatio(next);
             setDotPixelRatio(next);
+            slow = 0;
+            fast = 0;
           }
           frames = 0;
           since = performance.now();
-          if (t > 14) settled = true;
         }
+      } else if (t <= 5) {
+        frames = 0;
+        since = performance.now();
       }
       if (g && labelFrame % 30 === 0) {
         // What is really drawn, for anyone checking (canvas and every target).
@@ -500,6 +510,15 @@ export default function MindCanvas({
           return { entry, ...c, r: Math.hypot(e.x - c.x, e.y - c.y), dist };
         });
         const placed: { x: number; y: number; w: number; h: number }[] = [];
+        // The tower's layer names count as taken space, so memory labels move off them.
+        const canvasEl = fg.current?.renderer().domElement;
+        if (canvasEl && tower) {
+          const cr = canvasEl.getBoundingClientRect();
+          canvasEl.parentElement?.parentElement?.querySelectorAll<HTMLElement>(".mind-tick").forEach((el) => {
+            const r = el.getBoundingClientRect();
+            if (r.width && el.style.display !== "none") placed.push({ x: r.left - cr.left, y: r.top - cr.top, w: r.width, h: r.height });
+          });
+        }
         const hitsDisc = (rect: { x: number; y: number; w: number; h: number }, self: NodeEntry) =>
           discs.some((d) => {
             if (d.entry === self || d.behind) return false;
@@ -631,7 +650,10 @@ export default function MindCanvas({
       // A stronger link is a thicker bundle of the same fine threads.
       const strands = tower
         ? Math.round(Math.min(64, (light ? 18 : 26) + weight * (light ? 8 : 12)))
-        : Math.round(Math.min(36, (light ? 11 : 14) + weight * (light ? 4 : 5)));
+        : // A small mind gets fuller bundles so it still reads as a dense web.
+          Math.round(
+            Math.min(72, ((light ? 12 : 16) + weight * (light ? 4 : 6)) * THREE.MathUtils.clamp(30 / Math.max(1, fullCountRef.current), 1, 2.4)),
+          );
       const color = (n: GNode | undefined) => (n ? memoryColor(style, n.data.importance) : new THREE.Color("#c9c0b6"));
       const bundle = createLinkBundle(l.id, strands, color(s), color(t), style);
       bundle.object.userData = { source: l.data.sourceId, target: l.data.targetId, id: l.id };

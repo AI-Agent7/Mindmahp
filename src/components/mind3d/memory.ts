@@ -98,7 +98,7 @@ function createFacets(
   color: THREE.Color,
   light: boolean,
 ) {
-  const words = facetWords(node, light ? 6 : 8);
+  const words = facetWords(node, style === "network" ? (light ? 8 : 12) : light ? 6 : 8);
   const rand = seeded(`${node.id}:facets`);
   const dots: number[] = [];
   const sizes: number[] = [];
