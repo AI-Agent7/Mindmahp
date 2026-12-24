@@ -157,8 +157,15 @@ function respond(options: LanguageModelV4CallOptions): LanguageModelV4StreamPart
       finish("stop"),
     ];
   }
+  const plan =
+    call.toolName === "remember"
+      ? `They're telling me something about themselves. I should save it to my mindmap and link it to what I already know.`
+      : `They're asking about "${userText.slice(0, 60)}". Let me check my mindmap for anything related before I answer.`;
   return [
     { type: "stream-start", warnings: [] },
+    { type: "reasoning-start", id: "r0" },
+    ...plan.split(/(?<= )/).map((delta): LanguageModelV4StreamPart => ({ type: "reasoning-delta", id: "r0", delta })),
+    { type: "reasoning-end", id: "r0" },
     {
       type: "tool-call",
       toolCallId: `call_${Math.random().toString(36).slice(2, 10)}`,

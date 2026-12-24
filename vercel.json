@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "inner-thoughts": {
+      "schedule": "0 */3 * * *",
+      "path": "/api/thoughts/tick",
+      "requestMethod": "GET"
+    }
+  }
+}

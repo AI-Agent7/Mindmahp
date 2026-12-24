@@ -8,6 +8,8 @@ import { NextResponse, type NextRequest } from "next/server";
 export function proxy(request: NextRequest) {
   const password = process.env.APP_PASSWORD;
   if (!password) return NextResponse.next();
+  // The scheduler can't send the password; that route checks CRON_SECRET itself.
+  if (request.nextUrl.pathname === "/api/thoughts/tick") return NextResponse.next();
 
   const header = request.headers.get("authorization") ?? "";
   const [scheme, encoded] = header.split(" ");

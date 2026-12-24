@@ -13,6 +13,8 @@ import {
   type NodeKind,
   type SearchHit,
   type Settings,
+  type Thought,
+  type ThoughtTrigger,
 } from "./types";
 
 const NODE_COLUMNS =
@@ -315,4 +317,50 @@ export class SupabaseStore implements MindStore {
     const { error } = await this.db.from("conversations").delete().eq("id", id);
     if (error) fail(error);
   }
+
+  async listThoughts(limit: number): Promise<Thought[]> {
+    const { data, error } = await this.db
+      .from("thoughts")
+      .select("id,text,node_ids,trigger,created_at")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (error) fail(error);
+    return data.map(toThought);
+  }
+
+  async addThought(input: { text: string; nodeIds: string[]; trigger: ThoughtTrigger }) {
+    const { data, error } = await this.db
+      .from("thoughts")
+      .insert({ text: input.text, node_ids: input.nodeIds, trigger: input.trigger })
+      .select("id,text,node_ids,trigger,created_at")
+      .single();
+    if (error) fail(error);
+    return toThought(data);
+  }
+
+  async thoughtStats(sinceIso: string) {
+    const [recent, last] = await Promise.all([
+      this.db.from("thoughts").select("id", { count: "exact", head: true }).gte("created_at", sinceIso),
+      this.db.from("thoughts").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    if (recent.error) fail(recent.error);
+    if (last.error) fail(last.error);
+    return { count: recent.count ?? 0, lastAt: (last.data?.created_at as string | undefined) ?? null };
+  }
 }
+
+interface ThoughtRow {
+  id: string;
+  text: string;
+  node_ids: string[] | null;
+  trigger: ThoughtTrigger;
+  created_at: string;
+}
+
+const toThought = (r: ThoughtRow): Thought => ({
+  id: r.id,
+  text: r.text,
+  nodeIds: r.node_ids ?? [],
+  trigger: r.trigger,
+  createdAt: r.created_at,
+});

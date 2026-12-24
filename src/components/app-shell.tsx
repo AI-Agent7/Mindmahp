@@ -20,6 +20,8 @@ import { Chat } from "./chat";
 import { IconButton, MapPanel } from "./map-panel";
 import { MindProvider, useMind } from "./mind-provider";
 import { SettingsDialog } from "./settings-dialog";
+import { ThoughtsPanel } from "./thoughts-panel";
+import { ThoughtsProvider } from "./thoughts-provider";
 
 function writeConversationId(id: string) {
   const url = new URL(window.location.href);
@@ -35,10 +37,26 @@ function relativeDay(iso: string) {
   return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
+/** True while the on-screen keyboard takes up a big part of the screen. */
+function useKeyboardOpen() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => setOpen(vv.height < window.innerHeight * 0.75 && window.innerWidth < 768);
+    vv.addEventListener("resize", update);
+    update();
+    return () => vv.removeEventListener("resize", update);
+  }, []);
+  return open;
+}
+
 export function AppShell(props: { initialConversationId: string; isNewConversation: boolean }) {
   return (
     <MindProvider>
-      <Shell {...props} />
+      <ThoughtsProvider>
+        <Shell {...props} />
+      </ThoughtsProvider>
     </MindProvider>
   );
 }
@@ -68,6 +86,11 @@ function Shell({
   // On a phone the map sits above the chat by default, so it can be watched
   // growing while you talk; Chat or Map alone are one tap away.
   const [mobileTab, setMobileTab] = useState<"chat" | "both" | "map">("both");
+  // Thoughts: a section under the map on wide screens, a strip above the chat on phones.
+  const [thoughtsOpen, setThoughtsOpen] = useState(true);
+  const [phoneThoughtsOpen, setPhoneThoughtsOpen] = useState(false);
+  const keyboardOpen = useKeyboardOpen();
+  const phoneThoughtsExpanded = phoneThoughtsOpen && !keyboardOpen;
 
   const loadConversations = useCallback(() => {
     api.conversations().then(setConversations).catch(() => undefined);
@@ -234,7 +257,15 @@ function Shell({
           <aside className="hidden w-64 shrink-0 border-r border-white/5 md:block">{sidebar}</aside>
         )}
 
-        <main className={`order-2 min-h-0 min-w-0 flex-1 md:order-none ${mobileTab === "map" ? "hidden md:block" : ""}`}>
+        {mobileTab !== "map" && (
+          <div
+            className={`order-2 min-h-0 overflow-hidden md:hidden ${phoneThoughtsExpanded ? (mobileTab === "both" ? "h-[30%] shrink-0" : "h-[45%] shrink-0") : ""}`}
+          >
+            <ThoughtsPanel compact expanded={phoneThoughtsExpanded} onToggle={() => setPhoneThoughtsOpen((v) => !v)} />
+          </div>
+        )}
+
+        <main className={`order-3 min-h-0 min-w-0 flex-1 md:order-none ${mobileTab === "map" ? "hidden md:block" : ""}`}>
           {active.messages ? (
             <Chat
               key={active.id}
@@ -256,11 +287,20 @@ function Shell({
               mobileTab === "map"
                 ? "flex-1 md:flex-none"
                 : mobileTab === "both"
-                  ? "h-[52%] shrink-0 border-b md:h-auto md:border-b-0"
+                  ? `${keyboardOpen ? "h-[34%]" : phoneThoughtsExpanded ? "h-[32%]" : "h-[46%]"} shrink-0 border-b md:h-auto md:border-b-0`
                   : "hidden md:block"
             } ${mapOpen ? (mapExpanded ? "md:w-[62%]" : "md:w-[42%]") : "md:hidden"} transition-[width] duration-300`}
           >
-            <MapPanel expanded={mapExpanded} onToggleExpanded={() => setMapExpanded((v) => !v)} />
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="min-h-0 flex-1">
+                <MapPanel expanded={mapExpanded} onToggleExpanded={() => setMapExpanded((v) => !v)} />
+              </div>
+              <div
+                className={`hidden shrink-0 border-t border-white/5 md:block ${thoughtsOpen ? "h-[40%] min-h-56" : "h-9"} transition-[height] duration-300`}
+              >
+                <ThoughtsPanel expanded={thoughtsOpen} onToggle={() => setThoughtsOpen((v) => !v)} />
+              </div>
+            </div>
           </div>
         )}
       </div>

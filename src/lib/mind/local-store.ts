@@ -15,6 +15,8 @@ import {
   type MindNode,
   type SearchHit,
   type Settings,
+  type Thought,
+  type ThoughtTrigger,
 } from "./types";
 
 type StoredNode = MindNode & { embedding: number[] | null };
@@ -24,6 +26,7 @@ interface Data {
   nodes: StoredNode[];
   edges: MindEdge[];
   conversations: Conversation[];
+  thoughts?: Thought[];
   settings: Settings;
 }
 
@@ -293,6 +296,26 @@ export class LocalStore implements MindStore {
   deleteConversation(id: string) {
     return this.mutate((d) => {
       d.conversations = d.conversations.filter((c) => c.id !== id);
+    });
+  }
+
+  listThoughts(limit: number) {
+    return this.read((d) => [...(d.thoughts ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit));
+  }
+
+  addThought(input: { text: string; nodeIds: string[]; trigger: ThoughtTrigger }) {
+    return this.mutate((d) => {
+      const thought: Thought = { id: randomUUID(), ...input, createdAt: new Date().toISOString() };
+      d.thoughts = [...(d.thoughts ?? []), thought].slice(-500);
+      return thought;
+    });
+  }
+
+  thoughtStats(sinceIso: string) {
+    return this.read((d) => {
+      const list = d.thoughts ?? [];
+      const lastAt = list.reduce<string | null>((m, t) => (!m || t.createdAt > m ? t.createdAt : m), null);
+      return { count: list.filter((t) => t.createdAt >= sinceIso).length, lastAt };
     });
   }
 }

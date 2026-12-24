@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { MindUIMessage } from "@/lib/ai/agent";
 import { Message } from "./message";
 import { useMind } from "./mind-provider";
+import { useThoughts } from "./thoughts-provider";
 
 const WRITE_TOOLS = new Set(["remember", "updateMemory", "forget", "unlink"]);
 const READ_TOOLS = new Set(["recall", "explore"]);
@@ -41,6 +42,7 @@ export function Chat({
   onActivity: () => void;
 }) {
   const { refresh, flash } = useMind();
+  const { publishReply, noteActivity } = useThoughts();
   const [input, setInput] = useState("");
   const transport = useMemo(() => new DefaultChatTransport<MindUIMessage>({ api: "/api/chat" }), []);
 
@@ -94,6 +96,19 @@ export function Chat({
     if (needsRefresh) refresh().then(() => flash(changed, "changed"));
   }, [messages, refresh, flash]);
 
+  // Mirror the reply being worked out into the Thoughts section, live.
+  useEffect(() => {
+    const lastUserIndex = messages.findLastIndex((m) => m.role === "user");
+    if (lastUserIndex < 0) return;
+    const question = messages[lastUserIndex].parts
+      .map((p) => (p.type === "text" ? p.text : ""))
+      .join(" ")
+      .trim();
+    const answer = messages.slice(lastUserIndex + 1).find((m) => m.role === "assistant");
+    const message: MindUIMessage = answer ?? { id: `pending-${messages[lastUserIndex].id}`, role: "assistant", parts: [] };
+    publishReply({ message, question, streaming: busy });
+  }, [messages, busy, publishReply]);
+
   // Stick to the bottom while streaming, unless the user scrolled up.
   const scroller = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
@@ -126,6 +141,7 @@ export function Chat({
     if (!trimmed || busy) return;
     if (error) clearError();
     setAtBottom(true);
+    noteActivity();
     sendMessage({ text: trimmed });
     setInput("");
   }
@@ -219,7 +235,10 @@ export function Chat({
           <textarea
             ref={textarea}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              noteActivity();
+            }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
