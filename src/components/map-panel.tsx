@@ -60,7 +60,7 @@ export function LookSwitch({ layout, className = "" }: { layout: LayoutId; class
 }
 
 export function MapPanel({
-  layout = "classic",
+  layout = "mission",
   chrome = "full",
   expanded = false,
   onToggleExpanded,
@@ -207,6 +207,16 @@ export function MapPanel({
             <IconButton label="Fit to screen" onClick={() => setFitNonce(Date.now())} className="bg-ink-950/60 backdrop-blur">
               <Scan className="size-4" />
             </IconButton>
+            {onToggleExpanded && (
+              <IconButton
+                label={expanded ? "Back to the chat" : "Full screen map"}
+                onClick={onToggleExpanded}
+                className="bg-ink-950/60 backdrop-blur"
+                active={expanded}
+              >
+                {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+              </IconButton>
+            )}
           </div>
         )}
 

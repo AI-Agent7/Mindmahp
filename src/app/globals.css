@@ -242,75 +242,7 @@ body {
 .hud-frame::before { top: -1px; left: -1px; border-top: 1px solid; border-left: 1px solid; }
 .hud-frame::after { bottom: -1px; right: -1px; border-bottom: 1px solid; border-right: 1px solid; }
 
-/* Immersive: the chat on dark glass over the map. */
-.glass-chat {
-  background: linear-gradient(to bottom, rgb(6 6 12 / 0.55), rgb(6 6 12 / 0.82) 30%);
-  border-top: 1px solid rgb(255 255 255 / 0.1);
-  backdrop-filter: blur(16px) saturate(1.2);
-  -webkit-backdrop-filter: blur(16px) saturate(1.2);
-}
-@media (min-width: 768px) {
-  .glass-chat { border: 1px solid rgb(255 255 255 / 0.1); }
-}
-
-/* Journal: deep warm night, a round window onto the mind. */
-.journal-backdrop {
-  background:
-    radial-gradient(700px 420px at 15% 0%, rgb(251 191 36 / 0.08), transparent 65%),
-    radial-gradient(800px 500px at 100% 100%, rgb(45 212 191 / 0.06), transparent 60%),
-    #0b0a09;
-}
-.porthole {
-  box-shadow:
-    0 0 0 2px rgb(253 230 138 / 0.25),
-    0 0 0 7px rgb(253 230 138 / 0.05),
-    0 10px 40px rgb(0 0 0 / 0.6),
-    inset 0 0 30px rgb(0 0 0 / 0.7);
-  isolation: isolate;
-}
-
-/* Studio light: paper. The ink scale flips, so every panel reads dark on light. */
-.theme-paper {
-  color-scheme: light;
-  --color-white: #1c1917;
-  --color-ink-950: #f6f1e7;
-  --color-ink-900: #efe8db;
-  --color-ink-850: #e9e1d2;
-  --color-ink-800: #e2d9c8;
-  --color-ink-700: #d6cbb6;
-  --color-ink-600: #c2b59e;
-  --color-ink-500: #a39882;
-  --color-ink-400: #7d7363;
-  --color-ink-300: #5c5448;
-  --color-ink-200: #433d34;
-  --color-ink-100: #29251f;
-  --color-glow-violet: #b4372f;
-  --color-glow-cyan: #1d5f8a;
-  color: var(--color-ink-100);
-}
-.paper-backdrop {
-  background:
-    radial-gradient(1000px 600px at 20% 0%, #fbf8f1, transparent 70%),
-    #efe8db;
-}
-.paper-card {
-  background: #fbf8f1;
-  border: 1px solid rgb(28 25 23 / 0.12);
-  box-shadow: 0 1px 0 rgb(255 255 255 / 0.8) inset, 0 6px 18px rgb(60 45 25 / 0.08);
-}
-.theme-paper .panel { background: rgb(251 248 241 / 0.92); border-color: rgb(28 25 23 / 0.1); }
-.theme-paper .prose-mind h1,
-.theme-paper .prose-mind h2,
-.theme-paper .prose-mind h3,
-.theme-paper .prose-mind strong { color: #1c1917; }
-.theme-paper .prose-mind code { background: rgb(28 25 23 / 0.07); }
-.theme-paper .prose-mind pre { border-color: rgb(28 25 23 / 0.1); }
-.theme-paper .mind-link-label { background: rgb(251 248 241 / 0.9); color: #7f1d1d; border-color: rgb(127 29 29 / 0.3); }
-.theme-paper .mind-range::-webkit-slider-runnable-track {
-  background: linear-gradient(90deg, #b4372f 0 var(--fill), rgba(28, 25, 23, 0.15) var(--fill));
-}
-.theme-paper .mind-range::-webkit-slider-thumb { background: #b4372f; box-shadow: 0 0 0 4px rgba(180, 55, 47, 0.2); }
-/* Sheets opened from paper stay dark (they're drawn over everything). */
+/* Drawers stay dark whatever is behind them. */
 .theme-dark { color-scheme: dark; }
 
 /* ── Label looks for the new maps ───────────────────────────────────────── */
