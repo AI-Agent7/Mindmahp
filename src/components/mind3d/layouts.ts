@@ -295,4 +295,4 @@ export const brainRadius = (n: number) => 70 + Math.sqrt(n) * 12;
 /** Roughly how far a packed core reaches. */
 export const coreRadius = (n: number) => 18 + Math.sqrt(n) * 7;
 /** Height of the street-rise column. */
-export const streetHeight = (n: number) => 120 + Math.sqrt(n) * 22;
+export const streetHeight = (n: number) => Math.min(120 + Math.sqrt(n) * 22, 50 + n * 14);

@@ -22,7 +22,7 @@ export const LAYOUTS: readonly LayoutOption[] = [
     number: 1,
     name: "Mission control",
     blurb: "A control room: the mind on a big screen, live readouts and his thoughts on a ticker.",
-    looks: ["brain", "wiresphere"],
+    looks: ["mass", "street"],
   },
   {
     id: "immersive",
@@ -70,7 +70,10 @@ export const LAYOUTS: readonly LayoutOption[] = [
 
 export const layoutById = (id: LayoutId) => LAYOUTS.find((l) => l.id === id) ?? LAYOUTS[LAYOUTS.length - 1];
 
-const LAYOUT_KEY = "mindmahp:layout";
+// v2: Samuel picked the map-above-chat layout (12-24), so older saved
+// choices from the six-option preview no longer apply.
+const LAYOUT_KEY = "mindmahp:layout:v2";
+const DEFAULT_LAYOUT: LayoutId = "mission";
 const LOOK_KEY = (layout: LayoutId) => `mindmahp:look:${layout}`;
 const LEGACY_VIEW_KEY = "mindmahp:map-view";
 
@@ -112,7 +115,7 @@ function createStore<T>(load: () => T, save: (v: T) => void) {
 /** The chosen layout: ?layout=N in the link wins (and is remembered), then this device's choice. */
 export const layoutStore = createStore<LayoutId>(
   () => {
-    if (typeof window === "undefined") return "classic";
+    if (typeof window === "undefined") return DEFAULT_LAYOUT;
     const param = new URLSearchParams(window.location.search).get("layout");
     if (param !== null) {
       const hit = LAYOUTS.find((l) => String(l.number) === param || l.id === param);
@@ -122,7 +125,7 @@ export const layoutStore = createStore<LayoutId>(
       }
     }
     const saved = read(LAYOUT_KEY);
-    return LAYOUTS.some((l) => l.id === saved) ? (saved as LayoutId) : "classic";
+    return LAYOUTS.some((l) => l.id === saved) ? (saved as LayoutId) : DEFAULT_LAYOUT;
   },
   (id) => {
     write(LAYOUT_KEY, id);

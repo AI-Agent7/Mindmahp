@@ -80,7 +80,10 @@ export class LocalStore implements MindStore {
       this.data =
         process.env.MINDMAHP_SAMPLE === "1"
           ? { ...empty(), ...((await import("./preview-sample.json")).default as unknown as Partial<Data>), settings: { ...DEFAULT_SETTINGS, botName: "Maverick" } }
-          : empty();
+          : process.env.MINDMAHP_SAMPLE === "fresh"
+            ? // The preview starting from nothing: no memories or thoughts, still Maverick.
+              { ...empty(), settings: { ...DEFAULT_SETTINGS, botName: "Maverick" } }
+            : empty();
     }
     return this.data;
   }

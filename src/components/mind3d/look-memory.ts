@@ -36,6 +36,8 @@ export function createLookMemory(node: NodeInfo, radius: number, look: Look, lig
       return heat(node, radius, look);
     case "tip":
       return tip(node, radius, look);
+    case "tuft":
+      return tuft(node, radius, look);
     case "speckle":
       return speckle(node, radius, look);
     case "cross":
@@ -205,6 +207,76 @@ function speckle(node: NodeInfo, radius: number, look: Look): MemoryVisual {
   patch.raycast = () => undefined;
   group.add(patch);
   return simple(group, radius, node, look, [{ material, base: 0.95, color }]);
+}
+
+/**
+ * A tuft of fine grey fibres pulled out into sharp points around a patch of
+ * blue speckle: the thread-mass look. Fibres are lit from the look's key
+ * light (bright on one side, deep shadow on the other) and fade out at the
+ * tips, so they read as tapered threads rather than lines.
+ */
+function tuft(node: NodeInfo, radius: number, look: Look): MemoryVisual {
+  const color = new THREE.Color(lookColor(look, node.importance));
+  const rand = seeded(`${node.id}:tuft`);
+  const group = new THREE.Group();
+  const light = new THREE.Vector3(...(look.light ?? [-0.8, 0.45, 0.4])).normalize();
+  const thread = new THREE.Color(look.thread);
+  const bg = new THREE.Color(look.background);
+  const count = 70 + Math.round(node.importance * 18);
+  const positions = new Float32Array(count * 6);
+  const colors = new Float32Array(count * 6);
+  const dir = new THREE.Vector3();
+  const bend = new THREE.Vector3();
+  // Most fibres lean one way, like threads drawn to a point.
+  const lean = new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();
+  const c = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    dir.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();
+    dir.lerp(lean, rand() * 0.55).normalize();
+    const len = radius * (1.6 + Math.pow(rand(), 2.2) * 6.5);
+    bend.copy(dir).multiplyScalar(radius * 0.25 * rand());
+    const facing = dir.dot(light) * 0.5 + 0.5;
+    const shade = 0.16 + 1.15 * Math.pow(facing, 1.8);
+    c.copy(thread).multiplyScalar(shade);
+    positions.set([bend.x, bend.y, bend.z, dir.x * len, dir.y * len, dir.z * len], i * 6);
+    colors.set([c.r, c.g, c.b], i * 6);
+    // The tip melts into the background: a sharp, tapered point.
+    c.lerp(bg, 0.92);
+    colors.set([c.r, c.g, c.b], i * 6 + 3);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  const fibreMaterial = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  const fibres = new THREE.LineSegments(geometry, fibreMaterial);
+  fibres.raycast = () => undefined;
+  group.add(fibres);
+  // The memory's own patch of blue speckle at the heart of the tuft.
+  const tex = canvasTexture(256, (ctx, n) => {
+    const h = n / 2;
+    for (let i = 0; i < 1600; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = Math.pow(rand(), 0.9) * h * (0.7 + 0.3 * Math.sin(a * 3 + rand()));
+      ctx.fillStyle = `rgba(255,255,255,${0.25 + rand() * 0.75})`;
+      const d = 0.8 + rand() * 1.6;
+      ctx.fillRect(h + Math.cos(a) * r, h + Math.sin(a) * r, d, d);
+    }
+  });
+  const material = new THREE.SpriteMaterial({ map: tex, color, transparent: true, depthWrite: false });
+  const patch = new THREE.Sprite(material);
+  patch.scale.setScalar(radius * 4.2);
+  patch.material.rotation = rand() * Math.PI;
+  patch.raycast = () => undefined;
+  group.add(patch);
+  // A soft dark halo behind it, so it sits in its own shadow.
+  const shadow = glowSprite(0x000000, radius * 7, 0.35, false);
+  shadow.sprite.renderOrder = -1;
+  group.add(shadow.sprite);
+  return simple(group, radius, node, look, [
+    { material, base: 0.95, color },
+    { material: fibreMaterial, base: 0.9, color: new THREE.Color(0xffffff) },
+    { material: shadow.material, base: 0.35 },
+  ]);
 }
 
 /** A survey cross with a small ring, always facing you. */

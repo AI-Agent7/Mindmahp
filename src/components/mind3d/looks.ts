@@ -62,7 +62,7 @@ export type LookNode =
   | "fan" // a flat fan disc lying on the sphere, with a tuft
   | "heat" // a soft, solid blob coloured by heat
   | "tip" // a bright point at a spike's tip
-  | "speckle" // a patch of blue speckles
+  | "speckle" | "tuft" // a patch of blue speckles
   | "cross" // a survey cross
   | "riser"; // a point held up on a thin line from the ground
 
@@ -395,13 +395,13 @@ export const LOOKS: Record<LookId, Look> = {
     name: "Thread mass",
     blurb: "A soft grey mass of threads pulled into points, with memories as patches of blue speckle",
     layout: "spikes",
-    node: "speckle",
-    curve: "straight",
+    node: "tuft",
+    curve: "dendrite",
     ambient: "studio",
     palette: ["#7dd3fc", "#38bdf8", "#0ea5e9", "#0284c7", "#1d4ed8"],
     thread: "#c9c9cf",
     threadMix: 0.95,
-    lineWidth: 1.4,
+    lineWidth: 1.25,
     lineOpacity: 0.85,
     activeColor: "#fbbf24",
     background: "#1c1d20",
