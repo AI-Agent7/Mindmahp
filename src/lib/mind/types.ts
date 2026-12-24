@@ -70,13 +70,27 @@ export interface Settings {
  */
 export type ThoughtTrigger = "idle" | "scheduled";
 
+/** What a thought is about: a memory, himself, or an earlier thought. */
+export type ThoughtKind = "memory" | "self" | "thread";
+
 export interface Thought {
   id: string;
   text: string;
   /** Memories the thought was about (they light up on the map). */
   nodeIds: string[];
   trigger: ThoughtTrigger;
+  kind: ThoughtKind;
+  /** How he felt while thinking it. */
+  feeling: string | null;
   createdAt: string;
+}
+
+export interface ThoughtInput {
+  text: string;
+  nodeIds: string[];
+  trigger: ThoughtTrigger;
+  kind?: ThoughtKind;
+  feeling?: string | null;
 }
 
 export interface ConversationSummary {

@@ -21,6 +21,7 @@ import { IconButton, MapPanel } from "./map-panel";
 import { MindProvider, useMind } from "./mind-provider";
 import { SettingsDialog } from "./settings-dialog";
 import { ThoughtsPanel } from "./thoughts-panel";
+import { MoodBadge } from "./mood-badge";
 import { ThoughtsProvider } from "./thoughts-provider";
 
 function writeConversationId(id: string) {
@@ -215,10 +216,7 @@ function Shell({
         <IconButton label="Open chats" onClick={() => setMobileSidebar(true)} className="md:hidden">
           <PanelLeft className="size-4" />
         </IconButton>
-        <div className="flex items-center gap-2 px-1">
-          <div className="size-5 rounded-full orb" aria-hidden />
-          <span className="text-sm font-semibold tracking-tight text-white">{settings.botName}</span>
-        </div>
+        <MoodBadge botName={settings.botName} />
         {badges}
 
         <div className="ml-auto flex items-center gap-1">

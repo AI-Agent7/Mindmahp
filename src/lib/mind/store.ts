@@ -1,3 +1,4 @@
+import type { Mood, MoodReport } from "@/lib/mood";
 import "server-only";
 import type {
   Conversation,
@@ -9,7 +10,7 @@ import type {
   SearchHit,
   Settings,
   Thought,
-  ThoughtTrigger,
+  ThoughtInput,
 } from "./types";
 
 /** Fields a store needs to create a node (already validated + normalised). */
@@ -68,9 +69,13 @@ export interface MindStore {
 
   /** Newest first. */
   listThoughts(limit: number): Promise<Thought[]>;
-  addThought(input: { text: string; nodeIds: string[]; trigger: ThoughtTrigger }): Promise<Thought>;
+  addThought(input: ThoughtInput): Promise<Thought>;
   /** How many thoughts since `sinceIso`, and when the newest one was. */
   thoughtStats(sinceIso: string): Promise<{ count: number; lastAt: string | null }>;
+
+  /** Newest first; the first is how he feels now. */
+  listMoods(limit: number): Promise<Mood[]>;
+  addMood(report: MoodReport, source: Mood["source"]): Promise<Mood>;
 }
 
 let cached: Promise<MindStore> | null = null;

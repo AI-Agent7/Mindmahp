@@ -1,3 +1,4 @@
+import type { Mood, MoodReport } from "@/lib/mood";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
@@ -16,7 +17,7 @@ import {
   type SearchHit,
   type Settings,
   type Thought,
-  type ThoughtTrigger,
+  type ThoughtInput,
 } from "./types";
 
 type StoredNode = MindNode & { embedding: number[] | null };
@@ -27,6 +28,7 @@ interface Data {
   edges: MindEdge[];
   conversations: Conversation[];
   thoughts?: Thought[];
+  moods?: Mood[];
   settings: Settings;
 }
 
@@ -302,12 +304,35 @@ export class LocalStore implements MindStore {
   }
 
   listThoughts(limit: number) {
-    return this.read((d) => [...(d.thoughts ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit));
+    return this.read((d) =>
+      [...(d.thoughts ?? [])]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, limit)
+        .map((t) => ({ ...t, kind: t.kind ?? "memory", feeling: t.feeling ?? null })),
+    );
   }
 
-  addThought(input: { text: string; nodeIds: string[]; trigger: ThoughtTrigger }) {
+  listMoods(limit: number) {
+    return this.read((d) => [...(d.moods ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit));
+  }
+
+  addMood(report: MoodReport, source: Mood["source"]) {
     return this.mutate((d) => {
-      const thought: Thought = { id: randomUUID(), ...input, createdAt: new Date().toISOString() };
+      const mood: Mood = { ...report, source, createdAt: new Date().toISOString() };
+      d.moods = [...(d.moods ?? []), mood].slice(-500);
+      return mood;
+    });
+  }
+
+  addThought(input: ThoughtInput) {
+    return this.mutate((d) => {
+      const thought: Thought = {
+        id: randomUUID(),
+        ...input,
+        kind: input.kind ?? "memory",
+        feeling: input.feeling ?? null,
+        createdAt: new Date().toISOString(),
+      };
       d.thoughts = [...(d.thoughts ?? []), thought].slice(-500);
       return thought;
     });

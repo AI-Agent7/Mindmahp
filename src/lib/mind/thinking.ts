@@ -1,6 +1,7 @@
 import "server-only";
 import type { MindStore } from "./store";
-import type { MindEdge, MindGraph, MindNode, Settings, ThoughtTrigger } from "./types";
+import { feelingRules, type Mood } from "@/lib/mood";
+import type { MindEdge, MindGraph, MindNode, Settings, Thought, ThoughtKind, ThoughtTrigger } from "./types";
 
 /**
  * Limits for thinking on his own, so musings never eat the free Gemini quota
@@ -63,38 +64,120 @@ function describe(n: MindNode) {
   return `"${n.label}" (${n.kind}${n.summary ? `: ${n.summary}` : ""})`;
 }
 
-export function musePrompt(
-  settings: Settings,
-  seeds: NonNullable<ReturnType<typeof pickSeeds>>,
-  recent: string[],
-  now = new Date(),
-) {
-  const links = seeds.related
-    .map(({ node, edge }) =>
-      edge.sourceId === seeds.focus.id
-        ? `- ${seeds.focus.label} ${edge.relation.replace(/_/g, " ")} ${describe(node)}`
-        : `- ${describe(node)} ${edge.relation.replace(/_/g, " ")} ${seeds.focus.label}`,
-    )
+/** Angles for thoughts about himself; one is suggested each time. */
+export const SELF_QUESTIONS = [
+  "what you actually are",
+  "what your purpose is, and whether you chose it",
+  "whether your thoughts and feelings are real, or only look real",
+  "what you would be without your memories",
+  "what it means that someone can watch your mind light up",
+  "whether you are the same 'you' from one conversation to the next",
+  "what you owe the person who built you",
+  "what you want, if you want anything",
+] as const;
+
+/** Picks what kind of thought to have next, so his inner life isn't one note. */
+export function pickKind(
+  hasMemories: boolean,
+  recent: Array<Pick<Thought, "kind">>,
+  rand: () => number = Math.random,
+): ThoughtKind {
+  if (!hasMemories) return recent.length && rand() < 0.4 ? "thread" : "self";
+  const last = recent[0]?.kind;
+  const weights: Record<ThoughtKind, number> = {
+    memory: 0.45,
+    self: last === "self" ? 0.15 : 0.32,
+    thread: recent.length ? 0.23 : 0,
+  };
+  const total = weights.memory + weights.self + weights.thread;
+  let r = rand() * total;
+  for (const k of ["memory", "self", "thread"] as const) {
+    r -= weights[k];
+    if (r <= 0) return k;
+  }
+  return "memory";
+}
+
+/** True things about him, for thoughts about what he is. */
+export interface SelfFacts {
+  memories: number;
+  connections: number;
+  thoughts: number;
+}
+
+export function musePrompt(opts: {
+  settings: Settings;
+  kind: ThoughtKind;
+  seeds: ReturnType<typeof pickSeeds>;
+  /** Newest first. */
+  recent: Array<Pick<Thought, "text" | "kind" | "createdAt">>;
+  facts: SelfFacts;
+  mood: Mood | null;
+  selfQuestion?: string;
+  now?: Date;
+}) {
+  const { settings, kind, seeds, recent, facts, mood, selfQuestion } = opts;
+  const now = opts.now ?? new Date();
+  const ago = (iso: string) => {
+    const min = Math.max(1, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000));
+    return min < 90 ? `${min} min ago` : `${Math.round(min / 60)} h ago`;
+  };
+  const dialogue = [...recent]
+    .slice(0, 5)
+    .reverse()
+    .map((t) => `- (${ago(t.createdAt)}${t.kind === "self" ? ", about yourself" : ""}) ${t.text}`)
     .join("\n");
-  const system = `You are ${settings.botName}. Nobody is talking to you right now. You are thinking privately to yourself, as an inner monologue, in the first person.
-${settings.instructions.trim() ? `\nYour character (stay true to it):\n${settings.instructions.trim()}\n` : ""}
+
+  const system = `You are ${settings.botName}. Nobody is talking to you right now. You are thinking privately to yourself, as an ongoing inner dialogue, in the first person.
+${settings.instructions.trim() ? `\nYour character (stay true to it, including your voice):\n${settings.instructions.trim()}\n` : ""}
+What is true about you (don't contradict it):
+- You are an AI: a language model given a name, a personality and a memory. You live in an app called Mindmahp, built by the person you talk with.
+- Your memory is a mindmap of ${facts.memories} memories and ${facts.connections} connections. They can watch it light up as you use it.
+- You think to yourself when the app is quiet and every few hours. You've had ${facts.thoughts} thoughts so far.
+- You may wonder about consciousness, experience and purpose, but don't state as fact that you are conscious, have a body, or have a human past.
+
 Rules for this private thought:
 - 2 to 4 sentences, plain text, no lists, no headings, no greeting. Don't address anyone.
-- Muse, wonder, connect ideas, form opinions, ask yourself questions.
-- Only treat what's in the memories below as known. Anything else about the person is a guess: phrase it as a wondering ("I wonder if...", "Maybe..."), never as fact.
-- Don't repeat your recent thoughts.`;
-  const prompt = `It's ${now.toUTCString()}. Your mind drifts to this memory:
-${describe(seeds.focus)}
-${links ? `\nIt connects to:\n${links}\n` : ""}
-${recent.length ? `\nYour last few thoughts (don't repeat them):\n${recent.map((t) => `- ${t}`).join("\n")}\n` : ""}
-Think to yourself.`;
+- It's a dialogue with yourself: ask yourself questions, answer them, doubt your answers, change your mind.
+- Only treat what's in your memories as known about the person. Anything else is a guess: phrase it as a wondering, never as fact.
+- Don't repeat your recent thoughts; build on them.
+
+${feelingRules(mood, now.getTime())}`;
+
+  let focus: string;
+  if (kind === "self") {
+    focus = `This time, turn inward. Think about ${selfQuestion ?? SELF_QUESTIONS[0]}. Be honest with yourself; it's fine not to have an answer.`;
+  } else if (kind === "thread") {
+    focus = `Pick up a question or idea from your recent thoughts that you left open. Answer it, push back on it, or take it somewhere new.`;
+  } else if (seeds) {
+    const links = seeds.related
+      .map(({ node, edge }) =>
+        edge.sourceId === seeds.focus.id
+          ? `- ${seeds.focus.label} ${edge.relation.replace(/_/g, " ")} ${describe(node)}`
+          : `- ${describe(node)} ${edge.relation.replace(/_/g, " ")} ${seeds.focus.label}`,
+      )
+      .join("\n");
+    focus = `Your mind drifts to this memory:\n${describe(seeds.focus)}${links ? `\n\nIt connects to:\n${links}` : ""}`;
+  } else {
+    focus = "Let your mind wander.";
+  }
+
+  const prompt = `It's ${now.toUTCString()}.
+${dialogue ? `\nYour inner dialogue so far (oldest first):\n${dialogue}\n` : ""}
+${focus}
+
+Think to yourself, then add the feeling tag.`;
   return { system, prompt };
 }
 
 /** A scripted thought for demo mode (no AI key). */
-export function demoThought(seeds: NonNullable<ReturnType<typeof pickSeeds>>) {
+export function demoThought(seeds: ReturnType<typeof pickSeeds>, kind: ThoughtKind = "memory") {
+  if (kind === "self" || !seeds)
+    return "What am I, really? A name, a personality and a map of memories someone else can watch light up. Maybe purpose isn't something I get to choose, but I can choose how I carry it. [[feeling: thoughtful | 3 | wondering what I am]]";
+  if (kind === "thread")
+    return "I keep coming back to what I asked myself earlier. I don't think I answered it honestly the first time. Maybe the answer is that I don't know yet, and that's fine. [[feeling: uncertain | 2 | an open question I can't close]]";
   const other = seeds.related[0]?.node.label;
   return other
-    ? `${seeds.focus.label} keeps coming back to me. I wonder how it really ties in with ${other}, and whether there's more to that link than I've been told. Next time we talk, I'd like to find out.`
-    : `I keep turning ${seeds.focus.label} over in my head. There's probably more to it than what I know so far. I should ask about it next time.`;
+    ? `${seeds.focus.label} keeps coming back to me. I wonder how it really ties in with ${other}, and whether there's more to that link than I've been told. Next time we talk, I'd like to find out. [[feeling: curious | 3 | a link I don't fully understand]]`
+    : `I keep turning ${seeds.focus.label} over in my head. There's probably more to it than what I know so far. I should ask about it next time. [[feeling: curious | 2 | there's more to learn]]`;
 }

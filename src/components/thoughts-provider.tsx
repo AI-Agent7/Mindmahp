@@ -1,5 +1,6 @@
 "use client";
 
+import type { Mood } from "@/lib/mood";
 import {
   createContext,
   useCallback,
@@ -47,6 +48,8 @@ interface ThoughtsValue {
   thinkNow: () => void;
   publishReply: (trace: Omit<ReplyTrace, "startedAt"> | null) => void;
   noteActivity: () => void;
+  /** How he feels now, if he's said. */
+  mood: Mood | null;
 }
 
 const ThoughtsContext = createContext<ThoughtsValue | null>(null);
@@ -88,9 +91,18 @@ export function ThoughtsProvider({ children }: { children: ReactNode }) {
   const busy = useRef(false);
   const replyBusy = useRef(false);
 
+  const [mood, setMood] = useState<Mood | null>(null);
+  const refreshMood = useCallback(() => {
+    api
+      .moods()
+      .then((m) => setMood(m[0] ?? null))
+      .catch(() => undefined);
+  }, []);
+
   useEffect(() => {
     api.thoughts().then(setJournal).catch(() => undefined);
-  }, []);
+    refreshMood();
+  }, [refreshMood]);
 
   const setPaused = pauseStore.set;
 
@@ -99,6 +111,8 @@ export function ThoughtsProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const publishReply = useCallback((trace: Omit<ReplyTrace, "startedAt"> | null) => {
+    // A reply just finished: his feeling may have shifted.
+    if (replyBusy.current && !trace?.streaming) setTimeout(refreshMood, 1500);
     replyBusy.current = Boolean(trace?.streaming);
     if (trace?.streaming) lastActivity.current = Date.now();
     setReply((cur) =>
@@ -112,7 +126,7 @@ export function ThoughtsProvider({ children }: { children: ReactNode }) {
           }
         : null,
     );
-  }, []);
+  }, [refreshMood]);
 
   const think = useCallback(async () => {
     if (busy.current) return;
@@ -147,13 +161,14 @@ export function ThoughtsProvider({ children }: { children: ReactNode }) {
       setMuse((m) => (m ? { ...m, text, streaming: false } : m));
       setNextAt(Date.now() + CLIENT_GAP_MS);
       api.thoughts().then(setJournal).catch(() => undefined);
+      refreshMood();
     } catch {
       setNextAt(Date.now() + CLIENT_GAP_MS);
       setMuse((m) => (m ? { ...m, streaming: false } : m));
     } finally {
       busy.current = false;
     }
-  }, [flash]);
+  }, [flash, refreshMood]);
 
   // While the app is open and quiet, he thinks to himself now and then.
   const hasMemories = graph.nodes.length > 0;
@@ -172,19 +187,21 @@ export function ThoughtsProvider({ children }: { children: ReactNode }) {
   // Thoughts had while the app was closed show up when it's opened again.
   useEffect(() => {
     const onVisible = () => {
-      if (document.visibilityState === "visible") api.thoughts().then(setJournal).catch(() => undefined);
+      if (document.visibilityState !== "visible") return;
+      api.thoughts().then(setJournal).catch(() => undefined);
+      refreshMood();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, []);
+  }, [refreshMood]);
 
   const thinkNow = useCallback(() => {
     void think();
   }, [think]);
 
   const value = useMemo<ThoughtsValue>(
-    () => ({ journal, muse, reply, paused, setPaused, nextAt, thinkNow, publishReply, noteActivity }),
-    [journal, muse, reply, paused, setPaused, nextAt, thinkNow, publishReply, noteActivity],
+    () => ({ journal, muse, reply, paused, setPaused, nextAt, thinkNow, publishReply, noteActivity, mood }),
+    [journal, muse, reply, paused, setPaused, nextAt, thinkNow, publishReply, noteActivity, mood],
   );
   return <ThoughtsContext.Provider value={value}>{children}</ThoughtsContext.Provider>;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MindStore } from "@/lib/mind/store";
-import { canThink, musePrompt, pickSeeds, THOUGHT_LIMITS } from "@/lib/mind/thinking";
+import { canThink, musePrompt, pickKind, pickSeeds, THOUGHT_LIMITS } from "@/lib/mind/thinking";
 import { DEFAULT_SETTINGS, type MindEdge, type MindNode } from "@/lib/mind/types";
 
 const node = (id: string, label: string, importance = 3): MindNode => ({
@@ -74,12 +74,44 @@ describe("pickSeeds", () => {
 });
 
 describe("musePrompt", () => {
-  it("frames guesses as wonderings and includes recent thoughts", () => {
+  const base = {
+    settings: { ...DEFAULT_SETTINGS, botName: "Maverick" },
+    facts: { memories: 7, connections: 6, thoughts: 2 },
+    mood: null,
+    now: new Date("2026-12-24T12:00:00Z"),
+  };
+  const recent = [{ text: "An old thought.", kind: "memory" as const, createdAt: "2026-12-24T11:30:00Z" }];
+
+  it("frames guesses as wonderings and continues the inner dialogue", () => {
     const seeds = { focus: node("a", "Coffee"), related: [{ node: node("b", "Bikes"), edge: edge("e", "a", "b", "goes_with") }] };
-    const { system, prompt } = musePrompt({ ...DEFAULT_SETTINGS, botName: "Maverick" }, seeds, ["An old thought."]);
+    const { system, prompt } = musePrompt({ ...base, kind: "memory", seeds, recent });
     expect(system).toContain("Maverick");
     expect(system).toMatch(/never as fact/);
+    expect(system).toContain("7 memories and 6 connections");
+    expect(system).toContain("[[feeling:");
     expect(prompt).toContain("Coffee goes with");
+    expect(prompt).toContain("30 min ago");
     expect(prompt).toContain("An old thought.");
+  });
+
+  it("turns inward for thoughts about himself", () => {
+    const { prompt } = musePrompt({ ...base, kind: "self", seeds: null, recent, selfQuestion: "what your purpose is" });
+    expect(prompt).toContain("Think about what your purpose is");
+  });
+
+  it("picks up open threads", () => {
+    const { prompt } = musePrompt({ ...base, kind: "thread", seeds: null, recent });
+    expect(prompt).toMatch(/left open/);
+  });
+});
+
+describe("pickKind", () => {
+  it("thinks about himself when he has no memories", () => {
+    expect(pickKind(false, [], () => 0.9)).toBe("self");
+  });
+  it("mixes memories, himself and earlier threads", () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 50; i++) seen.add(pickKind(true, [{ kind: "memory" }], () => i / 50));
+    expect([...seen].sort()).toEqual(["memory", "self", "thread"]);
   });
 });

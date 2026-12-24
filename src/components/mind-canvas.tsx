@@ -186,6 +186,8 @@ export default function MindCanvas({
   const nodes = useRef(new Map<string, NodeEntry>());
   const links = useRef(new Map<string, LinkString>());
   const linkLabels = useRef(new Map<string, { el: HTMLDivElement; obj: CSS2DObject }>());
+  /** Where along each in-use string its label fits (0..1), from the placement pass. */
+  const linkSpots = useRef(new Map<string, number>());
   // When each memory and link appeared, so they grow in instead of popping.
   const born = useRef(new Map<string, number>());
   const firstBuild = useRef(true);
@@ -281,6 +283,11 @@ export default function MindCanvas({
     });
     pipeline.current = pipe;
     setDotPixelRatio(renderer.getPixelRatio());
+    // A narrower lens: spheres near the edges stay round instead of
+    // stretching, as they do with a wide-angle view on a tall phone screen.
+    const cam = g.camera() as THREE.PerspectiveCamera;
+    cam.fov = 34;
+    cam.updateProjectionMatrix();
 
     // force-graph brings its own flat ambient and top light, which wash out
     // any shading; the network's studio lights replace them, and the
@@ -452,6 +459,12 @@ export default function MindCanvas({
         return b === undefined ? 1 : THREE.MathUtils.clamp((nowMs - b) / ms, 0, 1);
       };
 
+      // While he's using memories, everything else steps back so what he
+      // uses stands out at a glance.
+      let anyActive = false;
+      for (const h of hls.values()) if (now - h.at < HIGHLIGHT_MS * 0.8) anyActive = true;
+      const usingNow = anyActive && !fs && !m;
+
       for (const entry of nodes.current.values()) {
         const hl = hls.get(entry.id);
         const age = hl ? (now - hl.at) / HIGHLIGHT_MS : 1;
@@ -470,7 +483,7 @@ export default function MindCanvas({
         toCam.copy(camPos).sub(tmp).normalize();
         entry.visual.animate({
           time: t,
-          alpha: dimmed ? 0.14 : 1,
+          alpha: dimmed ? 0.14 : usingNow && active === 0 && !isSel ? 0.28 : 1,
           active,
           selected: isSel,
           focused: entry.id === fid,
@@ -528,6 +541,11 @@ export default function MindCanvas({
             const cy = THREE.MathUtils.clamp(d.y, rect.y, rect.y + rect.h);
             return Math.hypot(d.x - cx, d.y - cy) < d.r * 0.9 + 1;
           });
+        const hitsDiscAny = (rect: { x: number; y: number; w: number; h: number }, d: (typeof discs)[number]) => {
+          const cx = THREE.MathUtils.clamp(d.x, rect.x, rect.x + rect.w);
+          const cy = THREE.MathUtils.clamp(d.y, rect.y, rect.y + rect.h);
+          return Math.hypot(d.x - cx, d.y - cy) < d.r + 2;
+        };
         const hitsLabel = (rect: { x: number; y: number; w: number; h: number }) =>
           placed.some(
             (p) => rect.x < p.x + p.w + 4 && rect.x + rect.w + 4 > p.x && rect.y < p.y + p.h + 2 && rect.y + rect.h + 2 > p.y,
@@ -555,6 +573,30 @@ export default function MindCanvas({
             r.entry.labelObj.center.set(side === 1 ? -gap / box.w : 1 + gap / box.w, 0.5);
           }
         }
+
+        // Link labels: for each string in use or tapped, try spots along it
+        // until one is clear of memories and labels; otherwise leave it off.
+        linkSpots.current.clear();
+        const pt = new THREE.Vector3();
+        for (const bundle of links.current.values()) {
+          const lid = (bundle.object.userData as { id: string }).id;
+          const lhl = hls.get(lid);
+          const on = lid === edgeId || Boolean(lhl && now - lhl.at < HIGHLIGHT_MS * 0.8);
+          const lbl = linkLabels.current.get(lid);
+          if (!on || !lbl) continue;
+          const lw = lbl.el.offsetWidth || 60;
+          const lh = lbl.el.offsetHeight || 16;
+          for (const t of [0.5, 0.4, 0.6, 0.3, 0.7]) {
+            const sp = toScreen(bundle.pointAt(t, pt));
+            if (sp.behind) continue;
+            const rect = { x: sp.x - lw / 2, y: sp.y - lh / 2, w: lw, h: lh };
+            if (rect.x < 2 || rect.x + rect.w > w - 2 || rect.y < 2 || rect.y + rect.h > h - 2) continue;
+            if (hitsLabel(rect) || discs.some((d) => !d.behind && hitsDiscAny(rect, d))) continue;
+            placed.push(rect);
+            linkSpots.current.set(lid, t);
+            break;
+          }
+        }
       }
 
       const canvasSize = g ? g.renderer().getSize(resolution) : null;
@@ -569,7 +611,7 @@ export default function MindCanvas({
         const active = hl ? Math.max(0, 1 - (now - hl.at) / HIGHLIGHT_MS) : 0;
         const isEdge = id === edgeId;
         const lit = touches || isEdge;
-        const base = fs ? (lit ? 0.9 : 0.1) : inMatch ? (tower ? 0.55 : 0.6) : 0.1;
+        const base = fs ? (lit ? 0.9 : 0.1) : inMatch ? (usingNow && active === 0 && !lit ? 0.18 : tower ? 0.55 : 0.6) : 0.1;
         if (canvasSize) bundle.setResolution(canvasSize.x, canvasSize.y);
         // A new link draws itself from one memory to the other.
         const grow = growOf(id, 1100);
@@ -577,10 +619,13 @@ export default function MindCanvas({
         // Say what the link means when it's the one tapped, or while it's in use.
         const lbl = linkLabels.current.get(id);
         if (lbl) {
-          const show = (isEdge || active > 0.25) && grow >= 1;
+          // Shown only where the placement pass found a clear spot along the
+          // string, so it never covers a memory or another label.
+          const spot = linkSpots.current.get(id);
+          const show = (isEdge || active > 0.25) && grow >= 1 && spot !== undefined;
           const next = show ? "1" : "0";
           if (lbl.el.style.opacity !== next) lbl.el.style.opacity = next;
-          if (show) bundle.midpoint(lbl.obj.position);
+          if (show) bundle.pointAt(spot, lbl.obj.position);
         }
       }
     };
@@ -740,13 +785,39 @@ export default function MindCanvas({
   }, [data.nodes, tower, spacing]);
 
   // ---- Camera --------------------------------------------------------------
+  const nodesForFit = useRef(data.nodes);
+  useEffect(() => {
+    nodesForFit.current = data.nodes;
+  }, [data.nodes]);
   const fit = useCallback(
     (ms = 900) => {
       const g = fg.current;
       if (!g) return;
       if (!tower) {
-        // Leave room for the facets around the outer memories.
-        g.zoomToFit(ms, Math.min(width, height) * 0.06);
+        // Frame a sphere around every memory (its size included), so that
+        // however the globe turns, no memory drifts off the edge.
+        const pts = nodesForFit.current.filter((n) => n.x !== undefined);
+        if (pts.length === 0) return;
+        const center = new THREE.Vector3();
+        for (const n of pts) center.add(new THREE.Vector3(n.x, n.y, n.z));
+        center.divideScalar(pts.length);
+        let radius = 20;
+        for (const n of pts) {
+          const d = center.distanceTo(new THREE.Vector3(n.x, n.y, n.z)) + n.r * 1.6;
+          if (d > radius) radius = d;
+        }
+        const camera = g.camera() as THREE.PerspectiveCamera;
+        const aspect = width / Math.max(1, height);
+        const halfV = THREE.MathUtils.degToRad(camera.fov / 2);
+        const halfH = Math.atan(Math.tan(halfV) * aspect);
+        // A little extra room across, where the name tags sit.
+        const half = Math.min(halfV * 0.94, halfH * 0.8);
+        const dist = radius / Math.sin(half);
+        const dir = camera.position.clone().sub(center);
+        if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
+        dir.normalize();
+        const cam = center.clone().addScaledVector(dir, dist);
+        g.cameraPosition({ x: cam.x, y: cam.y, z: cam.z }, { x: center.x, y: center.y, z: center.z }, ms);
         return;
       }
       // Frame the whole glass box, seen from a little above: find the

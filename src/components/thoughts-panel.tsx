@@ -1,5 +1,6 @@
 "use client";
 
+import { feelingColor } from "@/lib/mood";
 import { getToolName, isToolUIPart } from "ai";
 import { Brain, Check, ChevronDown, ChevronUp, Loader2, Moon, Pause, Play, Sparkles, PenLine } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -184,10 +185,17 @@ function JournalEntry({ t, now }: { t: Thought; now: number }) {
   return (
     <li className="border-l border-white/10 pl-3">
       <p className="text-[12.5px] leading-relaxed text-ink-200">{t.text}</p>
-      <p className="mt-1 flex items-center gap-1.5 text-[10px] text-ink-500">
+      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-ink-500">
         {t.trigger === "scheduled" && <Moon className="size-3" />}
         {t.trigger === "scheduled" ? "while you were away · " : ""}
+        {t.kind === "self" ? "about himself · " : t.kind === "thread" ? "picking up an earlier thought · " : ""}
         {ago(t.createdAt, now)}
+        {t.feeling && (
+          <span className="inline-flex items-center gap-1" style={{ color: feelingColor(t.feeling) }}>
+            · <span className="size-1.5 rounded-full" style={{ background: feelingColor(t.feeling) }} aria-hidden />
+            {t.feeling}
+          </span>
+        )}
       </p>
       <Chips ids={t.nodeIds} />
     </li>

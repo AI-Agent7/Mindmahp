@@ -31,6 +31,8 @@ export interface LinkString {
   animate(state: LinkState): void;
   setResolution(width: number, height: number): void;
   midpoint(out: THREE.Vector3): THREE.Vector3;
+  /** A point along the string, 0 at the first memory, 1 at the second. */
+  pointAt(t: number, out: THREE.Vector3): THREE.Vector3;
 }
 
 export function createLinkString(from: THREE.Color, to: THREE.Color, style: LinkStyle, weight = 1): LinkString {
@@ -122,6 +124,7 @@ export function createLinkString(from: THREE.Color, to: THREE.Color, style: Link
   return {
     object,
     midpoint: (out) => curve(0.5, out),
+    pointAt: (t, out) => curve(t, out),
     setResolution(width, height) {
       material.resolution.set(width, height);
     },
@@ -149,9 +152,9 @@ export function createLinkString(from: THREE.Color, to: THREE.Color, style: Link
       }
       const on = Math.max(active, selected ? 0.6 : 0);
       material.opacity += (Math.min(1, opacity + on) - material.opacity) * 0.15;
-      material.linewidth = baseWidth * (1 + on * 1.4);
-      const glow = 1 + on * 1.6;
-      material.color.setScalar(glow);
+      material.linewidth = baseWidth * (1 + on * 2.4);
+      // In use, the string glows warm gold and much brighter than the rest.
+      material.color.setRGB(1 + on * 2.2, 1 + on * 1.7, 1 + on * 0.7);
       // The light runs from the first memory to the second, again and again.
       const u = pulseMaterial.uniforms.uOpacity;
       u.value += (active * 0.95 - u.value) * 0.2;

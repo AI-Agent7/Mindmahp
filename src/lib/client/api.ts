@@ -1,3 +1,4 @@
+import type { Mood } from "@/lib/mood";
 import type {
   Conversation,
   ConversationSummary,
@@ -61,6 +62,7 @@ export const api = {
   deleteConversation: (id: string) =>
     request<void>(`/api/conversations/${id}`, { method: "DELETE" }),
   thoughts: () => request<Thought[]>("/api/thoughts"),
+  moods: () => request<Mood[]>("/api/mood"),
   settings: () => request<Settings>("/api/settings"),
   saveSettings: (s: Partial<Settings>) =>
     request<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(s) }),

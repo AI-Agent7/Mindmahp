@@ -164,10 +164,10 @@ function towerMemory(
       const { alpha, active, selected, focused, time } = s;
       const pulse = active ? 0.5 + 0.5 * Math.sin(time * 6) : 0;
       bodyMaterial.uniforms.uOpacity.value = 0.25 + alpha * 0.75;
-      bodyMaterial.uniforms.uGlow.value = active * (0.4 + pulse * 0.4) + (selected ? 0.25 : 0);
+      bodyMaterial.uniforms.uGlow.value = active * (0.7 + pulse * 0.5) + (selected ? 0.25 : 0);
       wireMaterial.uniforms.uOpacity.value = alpha * (0.5 + active * 0.4 + (selected || focused ? 0.3 : 0));
       orbitMaterial.uniforms.uOpacity.value = alpha * (0.16 + active * 0.3 + (selected ? 0.2 : 0));
-      haloMaterial.opacity = alpha * (0.14 + active * (0.35 + pulse * 0.2) + (selected ? 0.12 : 0));
+      haloMaterial.opacity = alpha * (0.14 + active * (0.6 + pulse * 0.25) + (selected ? 0.12 : 0));
       halo.scale.setScalar(radius * (4 + active * 2));
       wire.rotation.y = time * 0.12 + radius;
       orbits.rotation.y = -time * 0.18;
@@ -212,11 +212,23 @@ function networkMemory(
         clearcoat: 0.7,
         clearcoatRoughness: 0.16,
       });
-  const emissive = color.clone().multiplyScalar(0.6);
-  material.emissive = emissive;
+  // In use, the memory itself lights up warm gold, with a glow around it.
+  material.emissive = new THREE.Color("#ffb14a");
   material.emissiveIntensity = 0;
   const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 32), material);
   group.add(sphere);
+  const glowMaterial = new THREE.SpriteMaterial({
+    map: getGlowTexture(),
+    color: 0xffc46b,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const glow = new THREE.Sprite(glowMaterial);
+  glow.scale.setScalar(radius * 5.5);
+  glow.raycast = () => undefined;
+  group.add(glow);
 
   const facets = { count: 0, update: (alpha: number, wordsOn: number, active: number) => void [alpha, wordsOn, active] };
   const ring = selectionRing(group, radius, 0xffffff);
@@ -233,7 +245,9 @@ function networkMemory(
       const pulse = active ? 0.5 + 0.5 * Math.sin(time * 6) : 0;
       material.transparent = alpha < 0.99;
       material.opacity = 0.2 + alpha * 0.8;
-      material.emissiveIntensity = active * (0.35 + pulse * 0.4) + (selected ? 0.12 : 0);
+      material.emissiveIntensity = active * (0.9 + pulse * 0.5) + (selected ? 0.12 : 0);
+      glowMaterial.opacity = alpha * active * (0.75 + pulse * 0.25);
+      glow.scale.setScalar(radius * (4.5 + active * 1.5 + pulse * 0.6));
       // The shadow sits behind the sphere as seen from the camera, nudged down.
       offset.copy(s.toCamera).multiplyScalar(-radius * 1.4);
       offset.y -= radius * 0.45;
