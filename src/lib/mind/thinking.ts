@@ -166,7 +166,8 @@ ${feelingRules(mood, now.getTime())}`;
 ${dialogue ? `\nYour inner dialogue so far (oldest first):\n${dialogue}\n` : ""}
 ${focus}
 
-Think to yourself, then add the feeling tag.`;
+Think to yourself (2 to 4 sentences). Then, on a new line, end with your feeling tag, for example:
+[[feeling: uncertain | 3 | I asked myself something I can't answer]]`;
   return { system, prompt };
 }
 
