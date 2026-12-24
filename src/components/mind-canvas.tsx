@@ -797,6 +797,7 @@ export default function MindCanvas({
           curve: look.curve,
           thread: look.thread,
           threadMix: look.threadMix,
+          light: look.light,
           width: look.lineWidth,
           activeColor: look.activeColor,
           additive: look.additive,
@@ -937,7 +938,13 @@ export default function MindCanvas({
         const halfH = Math.atan(Math.tan(halfV) * aspect);
         // A little extra room across, where the name tags sit.
         const half = Math.min(halfV * 0.94, halfH * 0.8);
-        const dist = radius / Math.sin(half);
+        let dist = radius / Math.sin(half);
+        if (look.elevation !== undefined && look.layout === "radial") {
+          // A tilted map is foreshortened top to bottom, so it can come
+          // closer than its bounding sphere allows and fill the frame.
+          const squash = Math.max(0.5, Math.sin(look.elevation));
+          dist = Math.max(radius / Math.sin(halfH * 0.86), (radius * squash) / Math.sin(halfV * 0.94));
+        }
         const dir = camera.position.clone().sub(center);
         if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
         dir.normalize();

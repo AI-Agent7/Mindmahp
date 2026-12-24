@@ -142,6 +142,8 @@ export interface Look {
   elevation?: number;
   /** Memory size relative to the usual (small for thread-heavy looks). */
   nodeScale?: number;
+  /** Key light direction for threads (see LinkLook.light). */
+  light?: [number, number, number];
   /** How you move: orbit around it (default), stand inside it, or fly through it. */
   camera?: "orbit" | "inside" | "fly";
   /** Lens width in degrees (wider for being inside or flying). */
@@ -265,12 +267,12 @@ export const LOOKS: Record<LookId, Look> = {
     ambient: "ring",
     palette: ["#3b82f6", "#a855f7", "#ec4899", "#f97316", "#facc15"],
     thread: "#2dd4bf",
-    threadMix: 0.6,
+    threadMix: 0.45,
     lineWidth: 1.1,
-    lineOpacity: 0.7,
+    lineOpacity: 0.42,
     activeColor: "#fef08a",
     background: "#020507",
-    bloom: { strength: 0.55, radius: 0.45, threshold: 0.45 },
+    bloom: { strength: 0.35, radius: 0.4, threshold: 0.62 },
     exposure: 1,
     additive: true,
     labels: "plain",
@@ -397,10 +399,10 @@ export const LOOKS: Record<LookId, Look> = {
     curve: "straight",
     ambient: "studio",
     palette: ["#7dd3fc", "#38bdf8", "#0ea5e9", "#0284c7", "#1d4ed8"],
-    thread: "#8d8d95",
+    thread: "#c9c9cf",
     threadMix: 0.95,
-    lineWidth: 1.6,
-    lineOpacity: 0.5,
+    lineWidth: 1.4,
+    lineOpacity: 0.85,
     activeColor: "#fbbf24",
     background: "#1c1d20",
     backdrop: ["#3a3b40", "#25262a", "#141416"],
@@ -408,6 +410,7 @@ export const LOOKS: Record<LookId, Look> = {
     exposure: 1,
     additive: false,
     labels: "tag",
+    light: [-0.8, 0.45, 0.4],
   },
 
   // ── Option 6 · Studio light ─────────────────────────────────────────────
@@ -445,7 +448,7 @@ export const LOOKS: Record<LookId, Look> = {
     palette: ["#a8a29e", "#78716c", "#44403c", "#b91c1c", "#7f1d1d"],
     thread: "#3f3a36",
     threadMix: 0.7,
-    lineWidth: 1.3,
+    lineWidth: 1.9,
     lineOpacity: 0.75,
     activeColor: "#dc2626",
     background: "#f3eee4",
@@ -455,7 +458,9 @@ export const LOOKS: Record<LookId, Look> = {
     additive: false,
     labels: "ink",
     lightTheme: true,
-    elevation: 1.0,
+    elevation: 0.62,
+    nodeScale: 1.7,
+    light: [-0.5, 0.8, 0.3],
   },
 };
 

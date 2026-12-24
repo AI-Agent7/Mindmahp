@@ -24,6 +24,12 @@ export interface LinkLook {
   bellyMix?: boolean;
   /** Stable per-link randomness (dendrite wander). */
   seed: number;
+  /**
+   * A soft key light from this direction (unit vector): each point of a
+   * string is lit by which way it faces from the centre, so a mass of
+   * threads gets a bright side and a deep shadow side, like a render.
+   */
+  light?: [number, number, number];
 }
 
 export interface LinkState {
@@ -62,6 +68,7 @@ export function createLinkString(from: THREE.Color, to: THREE.Color, look: LinkL
     colors.set([c.r, c.g, c.b], k * 3);
   }
   const activeTint = new THREE.Color(look.activeColor);
+  const light = look.light ? new THREE.Vector3(...look.light).normalize() : null;
   geometry.setPositions(positions);
   geometry.setColors(colors);
 
@@ -136,6 +143,37 @@ export function createLinkString(from: THREE.Color, to: THREE.Color, look: LinkL
       arr[k * 6 + 5] = positions[k * 3 + 5];
     }
     data.needsUpdate = true;
+    if (light) {
+      const colorData = (geometry.attributes.instanceColorStart as THREE.InterleavedBufferAttribute).data;
+      const carr = colorData.array as Float32Array;
+      // The string's ends sit on the mass's skin; anything deeper is in
+      // the mass's own shadow (a cheap ambient occlusion).
+      const skin = Math.max(
+        1,
+        Math.hypot(positions[0], positions[1], positions[2]),
+        Math.hypot(positions[SEGMENTS * 3], positions[SEGMENTS * 3 + 1], positions[SEGMENTS * 3 + 2]),
+      );
+      for (let k = 0; k <= SEGMENTS; k++) {
+        tmp.set(positions[k * 3], positions[k * 3 + 1], positions[k * 3 + 2]);
+        const len = tmp.length();
+        const facing = len > 0.001 ? tmp.dot(light) / len : 0;
+        const occlusion = 0.22 + 0.78 * Math.pow(Math.min(1, len / skin), 1.8);
+        // Wrapped lighting: soft falloff into a deep (not black) shadow.
+        const shade = occlusion * (0.18 + 1.3 * Math.pow(Math.max(0, facing * 0.5 + 0.5), 2));
+        for (const o of k < SEGMENTS ? [k * 6] : []) {
+          carr[o] = colors[k * 3] * shade;
+          carr[o + 1] = colors[k * 3 + 1] * shade;
+          carr[o + 2] = colors[k * 3 + 2] * shade;
+        }
+        if (k > 0) {
+          const o = (k - 1) * 6 + 3;
+          carr[o] = colors[k * 3] * shade;
+          carr[o + 1] = colors[k * 3 + 1] * shade;
+          carr[o + 2] = colors[k * 3 + 2] * shade;
+        }
+      }
+      colorData.needsUpdate = true;
+    }
   };
 
   return {

@@ -70,7 +70,7 @@ function radial<N extends LayoutNode>(
       const k = ((radius(n) - d) / d) * strength * alpha;
       n.vx = (n.vx ?? 0) + q.x * scale.x * k;
       // A huge y scale means "flat": only push across, never up or down.
-      if (scale.y < 100) n.vy = (n.vy ?? 0) + q.y * scale.y * k;
+      if (scale.y < 999) n.vy = (n.vy ?? 0) + q.y * scale.y * k;
       n.vz = (n.vz ?? 0) + q.z * scale.z * k;
     }
   };
@@ -144,10 +144,11 @@ export function applyLayout<N extends LayoutNode>(
     case "brain": {
       // Two hemispheres side by side; memories settle into the outer layer
       // of each, like a cortex.
-      const R = 46 + Math.sqrt(n) * 9;
-      const scale = new THREE.Vector3(R * 0.62, R * 0.72, R * 0.95);
-      const left = new THREE.Vector3(-R * 0.5, 0, 0);
-      const right = new THREE.Vector3(R * 0.5, 0, 0);
+      // Matches the Blender brain model (public/models/brain.glb) scaled by R.
+      const R = brainRadius(n);
+      const scale = new THREE.Vector3(R * 0.36, R * 0.64, R * 0.9);
+      const left = new THREE.Vector3(-R * 0.37, R * 0.25, 0);
+      const right = new THREE.Vector3(R * 0.37, R * 0.25, 0);
       const side = (node: N) => (seeded(`${node.id}:hemi`)() < 0.5 ? left : right);
       link?.strength(0.12);
       charge?.strength(-70);
@@ -270,7 +271,12 @@ export function applyLayout<N extends LayoutNode>(
       const gap = 34 + Math.sqrt(n) * 1.5;
       charge?.strength(-70);
       link?.strength(0.1);
-      set("y", forceY<N>((node) => (seeded(`${node.id}:lift`)() - 0.5) * 6).strength(0.7));
+      // A gentle hill: the centre memory on top, each ring a step lower,
+      // so it reads as a 3D landscape rather than a flat sheet.
+      set(
+        "y",
+        forceY<N>((node) => Math.max(0, 3.5 - ctx.depth(node.id)) * gap * 0.32 + (seeded(`${node.id}:lift`)() - 0.5) * 6).strength(0.7),
+      );
       const origin = new THREE.Vector3();
       const flat = new THREE.Vector3(1, 1000, 1);
       set("shape", radial<N>((node) => ctx.depth(node.id) * gap, () => origin, flat, 0.25));
@@ -282,6 +288,9 @@ export function applyLayout<N extends LayoutNode>(
       return [];
   }
 }
+
+/** Size of the see-through brain for n memories. */
+export const brainRadius = (n: number) => 70 + Math.sqrt(n) * 12;
 
 /** Roughly how far a packed core reaches. */
 export const coreRadius = (n: number) => 18 + Math.sqrt(n) * 7;

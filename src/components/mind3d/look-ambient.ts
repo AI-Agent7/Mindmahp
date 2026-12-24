@@ -1,4 +1,67 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+
+/**
+ * The brain model (Blender, from FreeSurfer / MNI templates; licences in
+ * public/models/brain-LICENSES.txt), drawn as glass: the far side of the
+ * cortex faintly, the cerebellum and stem inside, then the near side over
+ * everything with a bright fresnel rim, so memories show through it.
+ */
+let brainPromise: Promise<THREE.Object3D[]> | null = null;
+function brainMaterial(matcap: THREE.Texture, side: THREE.Side, body: number, rim: number, opacity: number) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side,
+    vertexColors: true,
+    uniforms: { matcap: { value: matcap } },
+    vertexShader: /* glsl */ `
+      varying vec3 vN; varying vec3 vV; varying float vAo;
+      void main() {
+        vAo = color.r;
+        vec4 p = modelViewMatrix * vec4(position, 1.0);
+        vN = normalMatrix * normal; vV = -p.xyz;
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D matcap;
+      varying vec3 vN; varying vec3 vV; varying float vAo;
+      void main() {
+        vec3 N = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0);
+        vec3 V = normalize(vV);
+        vec3 x = normalize(vec3(V.z, 0.0, -V.x)); vec3 y = cross(V, x);
+        vec2 uv = vec2(dot(x, N), dot(y, N)) * 0.49 + 0.5;
+        vec3 k = texture2D(matcap, uv).rgb;
+        float f = pow(1.0 - abs(dot(N, V)), 2.2);
+        float a = clamp(${body.toFixed(3)} + ${rim.toFixed(3)} * f, 0.0, 1.0) * ${opacity.toFixed(3)};
+        gl_FragColor = vec4(k * mix(0.35, 1.0, vAo) + vec3(0.42, 0.36, 0.9) * f * 0.55, a);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+function loadBrain() {
+  brainPromise ??= Promise.all([
+    new GLTFLoader().loadAsync("/models/brain.glb"),
+    new THREE.TextureLoader().loadAsync("/matcaps/brain.webp"),
+  ]).then(([gltf, matcap]) => {
+    matcap.colorSpace = THREE.SRGBColorSpace;
+    const cortex = gltf.scene.getObjectByName("cortex") as THREE.Mesh;
+    const inner = gltf.scene.getObjectByName("inner") as THREE.Mesh;
+    const back = new THREE.Mesh(cortex.geometry, brainMaterial(matcap, THREE.BackSide, 0.02, 0.45, 0.4));
+    back.renderOrder = -3;
+    const core = new THREE.Mesh(inner.geometry, brainMaterial(matcap, THREE.FrontSide, 0.18, 0.7, 0.7));
+    core.renderOrder = -2;
+    const front = new THREE.Mesh(cortex.geometry, brainMaterial(matcap, THREE.FrontSide, 0.1, 0.95, 0.85));
+    front.renderOrder = 10;
+    const all = [back, core, front];
+    for (const m of all) {
+      m.raycast = () => undefined;
+      m.frustumCulled = false;
+    }
+    return all;
+  });
+  return brainPromise;
+}
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { Look } from "./looks";
 import { createDotMaterial, trackDots } from "./materials";
@@ -177,23 +240,14 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
     };
     switch (look.ambient) {
       case "cortex": {
-        // Two see-through hemispheres with folds, like a brain scan.
-        const scale = new THREE.Vector3(R * 0.62, R * 0.72, R * 0.95).multiplyScalar(1.12);
-        for (const sideX of [-1, 1]) {
-          const geo = new THREE.IcosahedronGeometry(1, 4);
-          const pos = geo.attributes.position as THREE.BufferAttribute;
-          const v = new THREE.Vector3();
-          for (let i = 0; i < pos.count; i++) {
-            v.fromBufferAttribute(pos, i);
-            const fold = 1 + 0.06 * Math.sin(v.x * 9 + v.y * 5) * Math.cos(v.z * 7 - v.y * 4);
-            v.multiplyScalar(fold).multiply(scale);
-            pos.setXYZ(i, v.x, v.y, v.z);
-          }
-          const wire = new THREE.LineSegments(new THREE.WireframeGeometry(geo), lineMat("#8f7bff", 0.07, true));
-          geo.dispose();
-          wire.position.x = sideX * R * 0.5;
-          add(wire);
-        }
+        // A see-through brain modelled in Blender, sized to the memories.
+        const brain = new THREE.Group();
+        brain.scale.setScalar(R);
+        add(brain);
+        loadBrain().then((meshes) => {
+          if (!structure || brain.parent !== structure) return;
+          for (const m of meshes) brain.add(m.clone());
+        });
         break;
       }
       case "wireball": {
