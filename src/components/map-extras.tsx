@@ -172,7 +172,13 @@ export function Playback({
     `grid ${compact ? "size-8" : "size-9"} shrink-0 place-items-center rounded-lg text-ink-200 transition hover:bg-white/10 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-glow-violet/60 disabled:opacity-35`;
 
   return (
-    <div className={`pointer-events-auto rounded-2xl border border-white/10 bg-ink-950/75 px-2 shadow-xl ${compact ? "py-0.5" : "pb-1.5 pt-1"} shadow-black/40 backdrop-blur-md`}>
+    <div
+      className={
+        compact
+          ? "pointer-events-auto"
+          : "pointer-events-auto rounded-2xl border border-white/10 bg-ink-950/75 px-2 pb-1.5 pt-1 shadow-xl shadow-black/40 backdrop-blur-md"
+      }
+    >
       <div className="flex items-center gap-0.5">
         <button
           type="button"

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createDotMaterial, trackDots, type DotMaterial } from "./materials";
 
 /**
  * Three.js building blocks for the 3D mindmap. Everything glows with additive
@@ -93,11 +94,14 @@ const fibreVertex = /* glsl */ `
   varying vec3 vColor;
   varying float vT;
   varying float vSeed;
+  #include <fog_pars_vertex>
   void main() {
     vColor = color;
     vT = t;
     vSeed = seed;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPosition;
+    #include <fog_vertex>
   }
 `;
 
@@ -110,6 +114,7 @@ const fibreFragment = /* glsl */ `
   varying vec3 vColor;
   varying float vT;
   varying float vSeed;
+  #include <fog_pars_fragment>
   void main() {
     float shimmer = 0.6 + 0.4 * sin(vSeed * 41.0 + uTime * (0.4 + vSeed * 0.6));
     float fade = mix(1.0, 1.0 - vT, uFade);
@@ -120,23 +125,28 @@ const fibreFragment = /* glsl */ `
     float head = uGrow < 0.999 ? smoothstep(0.12, 0.0, uGrow - vT) : 0.0;
     float a = uOpacity * shimmer * fade + uFlow * pulse * fade + head * 0.9;
     gl_FragColor = vec4(vColor * (1.0 + uFlow * pulse * 1.5 + head * 1.2), a);
+    #include <fog_fragment>
   }
 `;
 
-export function createFibreMaterial(opacity: number, fade = 0) {
+export function createFibreMaterial(opacity: number, fade = 0, additive = true) {
   return new THREE.ShaderMaterial({
-    uniforms: {
-      uTime: { value: 0 },
-      uOpacity: { value: opacity },
-      uFlow: { value: 0 },
-      uFade: { value: fade },
-      uGrow: { value: 1 },
-    },
+    uniforms: THREE.UniformsUtils.merge([
+      THREE.UniformsLib.fog,
+      {
+        uTime: { value: 0 },
+        uOpacity: { value: opacity },
+        uFlow: { value: 0 },
+        uFade: { value: fade },
+        uGrow: { value: 1 },
+      },
+    ]),
     vertexShader: fibreVertex,
     fragmentShader: fibreFragment,
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    fog: true,
+    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
 }
 
@@ -158,7 +168,7 @@ export interface LinkBundle {
   /** Group holding the fibres, the travelling beads and a tap target. */
   object: THREE.Group;
   material: FibreMaterial;
-  beadMaterial: THREE.PointsMaterial;
+  beadMaterial: DotMaterial;
   update(start: THREE.Vector3, end: THREE.Vector3, sourceR: number, targetR: number): void;
   /** Moves the beads along the link; `grow` (0..1) is how much is drawn. */
   tick(time: number, grow: number): void;
@@ -175,21 +185,25 @@ export function createLinkBundle(
   strands: number,
   from: THREE.Color,
   to: THREE.Color,
-  style: "globe" | "tower" = "globe",
+  style: "globe" | "tower" | "network" = "globe",
 ): LinkBundle {
   const rand = seeded(id);
   const tower = style === "tower";
+  const network = style === "network";
   const list: Strand[] = Array.from({ length: strands }, () => {
     const bow = tower
       ? // Hanging threads: a little sideways drift and a sag under gravity.
         randomUnit(rand).multiplyScalar(0.02 + rand() * 0.06).setY(-(0.08 + rand() * 0.22))
-      : randomUnit(rand).multiplyScalar(0.04 + rand() * 0.2);
+      : network
+        ? // Taut threads, fanning out where they meet a memory.
+          randomUnit(rand).multiplyScalar(0.005 + rand() * 0.035)
+        : randomUnit(rand).multiplyScalar(0.04 + rand() * 0.2);
     return {
       startOffset: randomUnit(rand).multiplyScalar(0.35 + rand() * 0.65),
       endOffset: randomUnit(rand).multiplyScalar(0.35 + rand() * 0.65),
       bow,
       // How far the midpoint is drawn toward the globe's centre: dense core.
-      pull: tower ? 0 : 0.1 + rand() * 0.3,
+      pull: tower || network ? 0 : 0.1 + rand() * 0.3,
     };
   });
 
@@ -203,11 +217,16 @@ export function createLinkBundle(
   for (let s = 0; s < strands; s++) {
     const seed = rand();
     // Vary each strand's hue a little, like painted threads.
-    const tint = tower ? new THREE.Color("#d9c75a") : new THREE.Color().setHSL(rand(), 0.6, 0.6);
+    const tint = tower
+      ? new THREE.Color("#d9c75a")
+      : network
+        ? new THREE.Color(rand() < 0.62 ? "#e0564e" : "#efe6dc")
+        : new THREE.Color().setHSL(rand(), 0.6, 0.6);
     for (let k = 0; k < SEGMENTS; k++) {
       for (const tt of [k / SEGMENTS, (k + 1) / SEGMENTS]) {
-        // Tower threads turn yellow toward their middle, like the reference.
-        const mix = tower ? 0.55 * Math.sin(Math.PI * tt) : 0.16;
+        // Tower threads turn yellow toward their middle, like the reference;
+        // network threads are each red or white, like drawn string.
+        const mix = tower ? 0.55 * Math.sin(Math.PI * tt) : network ? 0.85 : 0.16;
         c.copy(from).lerp(to, tt).lerp(tint, mix);
         colors.set([c.r, c.g, c.b], v * 3);
         ts[v] = tt;
@@ -221,7 +240,7 @@ export function createLinkBundle(
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute("t", new THREE.BufferAttribute(ts, 1));
   geometry.setAttribute("seed", new THREE.BufferAttribute(seeds, 1));
-  const material = createFibreMaterial(0.12);
+  const material = createFibreMaterial(0.12, 0, !network);
   const lines = new THREE.LineSegments(geometry, material);
   lines.frustumCulled = false;
   lines.renderOrder = 1;
@@ -232,21 +251,14 @@ export function createLinkBundle(
 
   // Beads of light that travel along the link: what passes between the two
   // memories. Their count follows the link's strength.
-  const beadCount = Math.max(2, Math.min(7, Math.round(strands / 9)));
+  const beadCount = Math.max(1, Math.min(3, Math.round(strands / 18)));
   const beadPositions = new Float32Array(beadCount * 3);
   const beadGeometry = new THREE.BufferGeometry();
   beadGeometry.setAttribute("position", new THREE.BufferAttribute(beadPositions, 3).setUsage(THREE.DynamicDrawUsage));
   const beadColor = from.clone().lerp(to, 0.5).lerp(new THREE.Color(0xffffff), 0.35);
-  const beadMaterial = new THREE.PointsMaterial({
-    map: getGlowTexture(),
-    color: beadColor,
-    size: 7,
-    sizeAttenuation: true,
-    transparent: true,
-    opacity: 0.85,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
+  const beadMaterial = trackDots(
+    createDotMaterial({ color: network ? "#fff4ea" : beadColor, size: 3, opacity: 0.6 }),
+  );
   const beads = new THREE.Points(beadGeometry, beadMaterial);
   beads.frustumCulled = false;
   beads.raycast = () => undefined;
@@ -313,7 +325,7 @@ export function createLinkBundle(
       c2.copy(end);
       c1.copy(start).add(end).multiplyScalar(0.5);
       if (tower) c1.y -= len * 0.18;
-      else c1.multiplyScalar(0.8);
+      else if (!network) c1.multiplyScalar(0.8);
       const a = centre(0.3, mid);
       const b = centre(0.7, prev);
       hit.position.copy(a).add(b).multiplyScalar(0.5);
@@ -338,239 +350,6 @@ export function createLinkBundle(
         }
       }
       geometry.attributes.position.needsUpdate = true;
-    },
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Nodes
-
-export interface NodeVisual {
-  group: THREE.Group;
-  core: THREE.Sprite;
-  hot: THREE.Sprite;
-  shell: THREE.LineSegments;
-  shellMaterial: THREE.LineBasicMaterial;
-  spikes: THREE.LineSegments;
-  spikeMaterial: FibreMaterial;
-  ring: THREE.Sprite;
-  pin: THREE.Sprite | null;
-  radius: number;
-}
-
-/**
- * A node: a glowing core inside a translucent wireframe sphere, with a crown
- * of fine spikes radiating out (they read as part of the node, not as data).
- */
-export function createNodeVisual(id: string, radius: number, color: THREE.Color, pinned: boolean, light: boolean): NodeVisual {
-  const rand = seeded(`${id}:node`);
-  const group = new THREE.Group();
-
-  const core = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: getGlowTexture(),
-      color,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  core.scale.setScalar(radius * 3.4);
-  group.add(core);
-
-  const hot = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: getGlowTexture(),
-      color: 0xffffff,
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  hot.scale.setScalar(radius * 1.1);
-  group.add(hot);
-
-  const shellMaterial = new THREE.LineBasicMaterial({
-    color,
-    transparent: true,
-    opacity: 0.3,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-  const shell = new THREE.LineSegments(
-    new THREE.WireframeGeometry(new THREE.IcosahedronGeometry(radius * 1.25, light ? 1 : 2)),
-    shellMaterial,
-  );
-  shell.rotation.set(rand() * Math.PI, rand() * Math.PI, 0);
-  group.add(shell);
-
-  // Spikes
-  const count = Math.round((light ? 22 : 40) + radius * (light ? 2 : 4));
-  const positions = new Float32Array(count * 6);
-  const colors = new Float32Array(count * 6);
-  const ts = new Float32Array(count * 2);
-  const seeds = new Float32Array(count * 2);
-  const dir = new THREE.Vector3();
-  for (let i = 0; i < count; i++) {
-    randomUnit(rand, dir);
-    const inner = radius * (0.9 + rand() * 0.4);
-    const outer = radius * (1.8 + Math.pow(rand(), 2) * 4.2);
-    positions.set([dir.x * inner, dir.y * inner, dir.z * inner, dir.x * outer, dir.y * outer, dir.z * outer], i * 6);
-    const tint = color.clone().lerp(new THREE.Color().setHSL(rand(), 0.7, 0.65), 0.25);
-    colors.set([tint.r, tint.g, tint.b, tint.r, tint.g, tint.b], i * 6);
-    ts.set([0, 1], i * 2);
-    const seed = rand();
-    seeds.set([seed, seed], i * 2);
-  }
-  const spikeGeometry = new THREE.BufferGeometry();
-  spikeGeometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  spikeGeometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  spikeGeometry.setAttribute("t", new THREE.BufferAttribute(ts, 1));
-  spikeGeometry.setAttribute("seed", new THREE.BufferAttribute(seeds, 1));
-  const spikeMaterial = createFibreMaterial(0.55, 1);
-  const spikes = new THREE.LineSegments(spikeGeometry, spikeMaterial);
-  group.add(spikes);
-
-  // Invisible, generous hit area so nodes are easy to tap on a phone.
-  const hit = new THREE.Mesh(
-    new THREE.SphereGeometry(Math.max(radius * 1.6, 7), 10, 8),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
-  );
-  group.add(hit);
-
-  const ring = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: getRingTexture(false),
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    }),
-  );
-  ring.scale.setScalar(radius * 4.2);
-  group.add(ring);
-
-  let pin: THREE.Sprite | null = null;
-  if (pinned) {
-    pin = new THREE.Sprite(
-      new THREE.SpriteMaterial({
-        map: getRingTexture(true),
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.55,
-        depthWrite: false,
-      }),
-    );
-    pin.scale.setScalar(radius * 3.2);
-    group.add(pin);
-  }
-
-  return { group, core, hot, shell, shellMaterial, spikes, spikeMaterial, ring, pin, radius };
-}
-
-// ---------------------------------------------------------------------------
-// Ambient scene: a faint wireframe globe and dust. Clearly structure, never data.
-
-export interface Ambient {
-  group: THREE.Group;
-  setRadius(r: number): void;
-  tick(time: number): void;
-}
-
-export function createAmbient(light: boolean): Ambient {
-  const group = new THREE.Group();
-
-  const globePoints: number[] = [];
-  const circle = (fn: (a: number) => THREE.Vector3) => {
-    const steps = 128;
-    for (let i = 0; i < steps; i++) {
-      const a = fn((i / steps) * Math.PI * 2);
-      const b = fn(((i + 1) / steps) * Math.PI * 2);
-      globePoints.push(a.x, a.y, a.z, b.x, b.y, b.z);
-    }
-  };
-  for (let lat = -60; lat <= 60; lat += 30) {
-    const phi = (lat * Math.PI) / 180;
-    circle((a) => new THREE.Vector3(Math.cos(phi) * Math.cos(a), Math.sin(phi), Math.cos(phi) * Math.sin(a)));
-  }
-  for (let lon = 0; lon < 180; lon += 30) {
-    const th = (lon * Math.PI) / 180;
-    circle((a) => new THREE.Vector3(Math.cos(a) * Math.cos(th), Math.sin(a), Math.cos(a) * Math.sin(th)));
-  }
-  const globeGeometry = new THREE.BufferGeometry();
-  globeGeometry.setAttribute("position", new THREE.Float32BufferAttribute(globePoints, 3));
-  const globe = new THREE.LineSegments(
-    globeGeometry,
-    new THREE.LineBasicMaterial({
-      color: 0x8f9ac2,
-      transparent: true,
-      opacity: 0.075,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  group.add(globe);
-
-  // One brighter tilted orbit ring for depth.
-  const orbitPoints: number[] = [];
-  for (let i = 0; i < 256; i++) {
-    const a = (i / 256) * Math.PI * 2;
-    const b = ((i + 1) / 256) * Math.PI * 2;
-    orbitPoints.push(Math.cos(a) * 1.18, 0, Math.sin(a) * 1.18, Math.cos(b) * 1.18, 0, Math.sin(b) * 1.18);
-  }
-  const orbitGeometry = new THREE.BufferGeometry();
-  orbitGeometry.setAttribute("position", new THREE.Float32BufferAttribute(orbitPoints, 3));
-  const orbit = new THREE.LineSegments(
-    orbitGeometry,
-    new THREE.LineBasicMaterial({
-      color: 0xb9c2ea,
-      transparent: true,
-      opacity: 0.14,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  orbit.rotation.set(0.42, 0, 0.18);
-  group.add(orbit);
-
-  const rand = seeded("dust");
-  const dustCount = light ? 260 : 600;
-  const dust = new Float32Array(dustCount * 3);
-  const v = new THREE.Vector3();
-  for (let i = 0; i < dustCount; i++) {
-    randomUnit(rand, v).multiplyScalar(Math.cbrt(rand()) * 1.35);
-    dust.set([v.x, v.y, v.z], i * 3);
-  }
-  const dustGeometry = new THREE.BufferGeometry();
-  dustGeometry.setAttribute("position", new THREE.BufferAttribute(dust, 3));
-  const dustPoints = new THREE.Points(
-    dustGeometry,
-    new THREE.PointsMaterial({
-      color: 0xaab4dd,
-      size: 1.1,
-      sizeAttenuation: false,
-      transparent: true,
-      opacity: 0.32,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  group.add(dustPoints);
-
-  let radius = 120;
-  let target = 120;
-  group.scale.setScalar(radius);
-
-  return {
-    group,
-    setRadius(r) {
-      target = r;
-    },
-    tick(time) {
-      radius += (target - radius) * 0.04;
-      group.scale.setScalar(radius);
-      dustPoints.rotation.y = time * 0.012;
-      orbit.rotation.y = time * 0.05;
     },
   };
 }

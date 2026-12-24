@@ -117,6 +117,39 @@ body {
   }
 }
 
+/* Network view: small tags with a dark backing, like the reference. */
+.mind-label[data-style="network"] {
+  color: rgba(246, 240, 234, 0.92);
+  background: rgba(10, 10, 12, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 2px 5px 1px;
+  border-radius: 2px;
+  text-shadow: none;
+  letter-spacing: 0.14em;
+}
+.mind-label[data-style="network"][data-on="1"] {
+  background: #f1e7dc;
+  color: #17171a;
+  border-color: transparent;
+}
+
+/* The words a memory holds, shown as you come close. */
+.mind-facet {
+  pointer-events: none;
+  white-space: nowrap;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  text-transform: lowercase;
+  color: rgba(226, 222, 212, 0.75);
+  text-shadow: 0 0 4px rgba(2, 3, 6, 0.95);
+  transition: opacity 0.4s ease;
+}
+.mind-facet[data-style="network"] {
+  color: rgba(240, 232, 224, 0.8);
+  text-shadow: 0 0 4px rgba(20, 20, 22, 0.95);
+}
+
 /* Margin notes on the tower view's glass box. */
 .mind-tick {
   font-family: var(--font-mono);
