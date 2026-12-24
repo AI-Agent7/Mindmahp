@@ -1,6 +1,7 @@
 import "server-only";
 import { embed } from "ai";
 import { aiProvider, resolveEmbeddingModel } from "@/lib/ai/models";
+import { relevantHits } from "./rank";
 import { getStore, type MindStore } from "./store";
 import {
   NotFoundError,
@@ -147,34 +148,79 @@ export async function recall(query: string, limit = 8): Promise<SearchHit[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
   const embedding = await embedText(trimmed);
-  const hits = await db.search(trimmed, embedding, limit);
+  // Only memories that really relate to the question count as recalled; the
+  // rest were merely ranked, and must not be fed to the model or lit up.
+  const hits = relevantHits(await db.search(trimmed, embedding, limit));
   // Fire and forget: recall stats are nice-to-have.
   db.touch(hits.map((h) => h.id)).catch(() => undefined);
   return hits;
 }
 
+/** A stored connection that recall followed from a recalled memory. */
+export interface FollowedLink {
+  id: string;
+  from: string;
+  fromId: string;
+  relation: string;
+  to: string;
+  toId: string;
+}
+
+const LINKS_PER_MEMORY = 6;
+
 /**
- * Memory context for the system prompt: the best matches for the latest user
- * message, each with its direct links so the model sees structure, not just facts.
+ * Recall, then follow each recalled memory's stored connections one step, so
+ * the model sees structure and the app can show exactly which lines were used.
  */
-export async function buildMemoryContext(query: string, limit = 8) {
+export async function recallWithLinks(query: string, limit = 8) {
   const hits = await recall(query, limit);
-  if (hits.length === 0) return { hits, text: "" };
+  if (hits.length === 0) return { hits, links: [] as FollowedLink[] };
   const db = await getStore();
   const graph = await db.getGraph();
   const labelOf = new Map(graph.nodes.map((n) => [n.id, n.label]));
-  const lines = hits.map((h) => {
-    const rels = graph.edges
+  const hitIds = new Set(hits.map((h) => h.id));
+  const seen = new Set<string>();
+  const links: FollowedLink[] = [];
+  for (const h of hits) {
+    const touching = graph.edges
       .filter((e) => e.sourceId === h.id || e.targetId === h.id)
-      .slice(0, 6)
-      .map((e) =>
-        e.sourceId === h.id
-          ? `${e.relation} → ${labelOf.get(e.targetId)}`
-          : `${labelOf.get(e.sourceId)} ${e.relation} → this`,
-      );
+      // Links between two recalled memories first, then the strongest.
+      .sort(
+        (a, b) =>
+          Number(hitIds.has(b.sourceId) && hitIds.has(b.targetId)) -
+            Number(hitIds.has(a.sourceId) && hitIds.has(a.targetId)) || b.weight - a.weight,
+      )
+      .slice(0, LINKS_PER_MEMORY);
+    for (const e of touching) {
+      if (seen.has(e.id)) continue;
+      seen.add(e.id);
+      links.push({
+        id: e.id,
+        from: labelOf.get(e.sourceId) ?? "?",
+        fromId: e.sourceId,
+        relation: e.relation,
+        to: labelOf.get(e.targetId) ?? "?",
+        toId: e.targetId,
+      });
+    }
+  }
+  return { hits, links };
+}
+
+/**
+ * Memory context for the system prompt: the memories that relate to the
+ * latest user message, each with the stored links recall followed from it.
+ */
+export async function buildMemoryContext(query: string, limit = 8) {
+  const { hits, links } = await recallWithLinks(query, limit);
+  if (hits.length === 0) return { hits, links, text: "" };
+  const lines = hits.map((h) => {
+    const rels = links
+      .filter((l) => l.fromId === h.id || l.toId === h.id)
+      .map((l) => (l.fromId === h.id ? `${l.relation} → ${l.to}` : `${l.from} ${l.relation} → this`));
     return `- **${h.label}** (${h.kind}, importance ${h.importance})${
       h.summary ? `: ${h.summary}` : ""
     }${rels.length ? `\n  links: ${rels.join("; ")}` : ""}`;
   });
-  return { hits, text: lines.join("\n") };
+  return { hits, links, text: lines.join("\n") };
 }

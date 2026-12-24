@@ -8,7 +8,8 @@ import type { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js
 import { forceCollide, forceX, forceY, forceZ } from "d3-force-3d";
 import type { MindEdge, MindNode } from "@/lib/mind/types";
 import { HIGHLIGHT_MS, useMind } from "./mind-provider";
-import { createLinkBundle, seeded, type LinkBundle } from "./mind3d/visuals";
+import { createLinkString, type LinkString } from "./mind3d/links";
+import { seeded } from "./mind3d/visuals";
 import { HALF_HEIGHT_PER_SPACING, createTowerAmbient, layerSpacing, type TowerAmbient } from "./mind3d/tower";
 import { createMemoryVisual, memoryColor, type MapStyle, type MemoryVisual } from "./mind3d/memory";
 import { NETWORK_BACKGROUND, createNetworkAmbient, type NetworkAmbient } from "./mind3d/network";
@@ -183,7 +184,7 @@ export default function MindCanvas({
   const [warmup, setWarmup] = useState(40);
 
   const nodes = useRef(new Map<string, NodeEntry>());
-  const links = useRef(new Map<string, LinkBundle>());
+  const links = useRef(new Map<string, LinkString>());
   const linkLabels = useRef(new Map<string, { el: HTMLDivElement; obj: CSS2DObject }>());
   // When each memory and link appeared, so they grow in instead of popping.
   const born = useRef(new Map<string, number>());
@@ -384,6 +385,7 @@ export default function MindCanvas({
     const tmp = new THREE.Vector3();
     const toCam = new THREE.Vector3();
     const camRight = new THREE.Vector3();
+    const resolution = new THREE.Vector2();
     // Full sharpness (the screen's own 3x) unless the device can't keep up,
     // then 2x, never lower: below 2x lines and dust turn visibly soft. Start-up
     // (building the scene, compiling shaders) is ignored, and once frames are
@@ -555,35 +557,27 @@ export default function MindCanvas({
         }
       }
 
+      const canvasSize = g ? g.renderer().getSize(resolution) : null;
       for (const bundle of links.current.values()) {
-        const edge = bundle.object.userData as { source: string; target: string };
+        const edge = bundle.object.userData as { source: string; target: string; id: string };
         const touches = fid ? edge.source === fid || edge.target === fid : false;
         const inMatch = m ? m.has(edge.source) && m.has(edge.target) : true;
-        const hs = hls.get(edge.source);
-        const ht = hls.get(edge.target);
-        const activeS = hs ? Math.max(0, 1 - (now - hs.at) / HIGHLIGHT_MS) : 0;
-        const activeT = ht ? Math.max(0, 1 - (now - ht.at) / HIGHLIGHT_MS) : 0;
-        const u = bundle.material.uniforms;
-        u.uTime.value = t;
-        const id = bundle.object.userData.id as string;
+        const id = edge.id;
+        // Lit only when this exact connection is being used, never because a
+        // memory at one end is.
+        const hl = hls.get(id);
+        const active = hl ? Math.max(0, 1 - (now - hl.at) / HIGHLIGHT_MS) : 0;
         const isEdge = id === edgeId;
         const lit = touches || isEdge;
-        // Many fine strands per link, each faint: together they build up.
-        const strand = tower ? 0.1 : 0.32;
-        const base = fs ? (lit ? strand * 2.4 : strand * 0.15) : inMatch ? strand : strand * 0.15;
-        u.uOpacity.value += (base - u.uOpacity.value) * 0.12;
-        u.uFlow.value = Math.max(activeS, activeT) * 0.85 + (lit ? 0.25 : 0);
+        const base = fs ? (lit ? 0.9 : 0.1) : inMatch ? (tower ? 0.55 : 0.6) : 0.1;
+        if (canvasSize) bundle.setResolution(canvasSize.x, canvasSize.y);
         // A new link draws itself from one memory to the other.
         const grow = growOf(id, 1100);
-        u.uGrow.value = grow;
-        bundle.tick(t, grow);
-        const beadTarget = (fs ? (lit ? 0.9 : 0.05) : inMatch ? 0.5 : 0.08) * (grow > 0.02 ? 1 : 0);
-        const bu = bundle.beadMaterial.uniforms.uOpacity;
-        bu.value += (beadTarget - bu.value) * 0.12;
-        // Say what the link means when it's the one tapped.
+        bundle.animate({ time: t, grow, opacity: grow > 0.001 ? base : 0, active: Math.min(1, active * 1.15), selected: lit });
+        // Say what the link means when it's the one tapped, or while it's in use.
         const lbl = linkLabels.current.get(id);
         if (lbl) {
-          const show = isEdge && grow >= 1;
+          const show = (isEdge || active > 0.25) && grow >= 1;
           const next = show ? "1" : "0";
           if (lbl.el.style.opacity !== next) lbl.el.style.opacity = next;
           if (show) bundle.midpoint(lbl.obj.position);
@@ -646,16 +640,9 @@ export default function MindCanvas({
     (l: GLink) => {
       const s = cache.get(linkEnd(l.source)!);
       const t = cache.get(linkEnd(l.target)!);
-      const weight = l.data.weight ?? 1;
-      // A stronger link is a thicker bundle of the same fine threads.
-      const strands = tower
-        ? Math.round(Math.min(64, (light ? 18 : 26) + weight * (light ? 8 : 12)))
-        : // A small mind gets fuller bundles so it still reads as a dense web.
-          Math.round(
-            Math.min(72, ((light ? 12 : 16) + weight * (light ? 4 : 6)) * THREE.MathUtils.clamp(30 / Math.max(1, fullCountRef.current), 1, 2.4)),
-          );
       const color = (n: GNode | undefined) => (n ? memoryColor(style, n.data.importance) : new THREE.Color("#c9c0b6"));
-      const bundle = createLinkBundle(l.id, strands, color(s), color(t), style);
+      // One stored connection, one string.
+      const bundle = createLinkString(color(s), color(t), tower ? "tower" : "network", l.data.weight ?? 1);
       bundle.object.userData = { source: l.data.sourceId, target: l.data.targetId, id: l.id };
       if (!born.current.has(l.id)) {
         // Draw after both memories have appeared.
@@ -721,7 +708,8 @@ export default function MindCanvas({
       const t = cache.get(linkEnd(link.target)!);
       startV.current.set(coords.start.x, coords.start.y, coords.start.z);
       endV.current.set(coords.end.x, coords.end.y, coords.end.z);
-      const k = (tower ? 0.6 : 0.9) * THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2) * (tower ? 1 : 0.95);
+      // The memories' drawn radius, so the string ends at their surface.
+      const k = THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2) * (tower ? 1 : 0.95);
       bundle.update(startV.current, endV.current, (s?.r ?? 4) * k, (t?.r ?? 4) * k);
       return true;
     },

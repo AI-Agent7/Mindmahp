@@ -287,6 +287,11 @@ export function ThoughtsPanel({
             {ticker.text}
             {live && <Caret />}
           </p>
+          {journal.length > 1 && (
+            <span className="mt-1 inline-block text-[11px] font-medium text-glow-violet">
+              See all {journal.length} thoughts
+            </span>
+          )}
         </button>
       </section>
     );

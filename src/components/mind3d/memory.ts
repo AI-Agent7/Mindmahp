@@ -1,13 +1,6 @@
 import * as THREE from "three";
-import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
 import type { MindNode } from "@/lib/mind/types";
-import {
-  createBodyMaterial,
-  createDotMaterial,
-  createHairMaterial,
-  createWireMaterial,
-  trackDots,
-} from "./materials";
+import { createBodyMaterial, createWireMaterial } from "./materials";
 import { getGlowTexture, getRingTexture, seeded } from "./visuals";
 
 /**
@@ -58,138 +51,8 @@ const pick = (list: readonly string[], importance: number) =>
 export const memoryColor = (style: MapStyle, importance: number) =>
   pick(style === "tower" ? TOWER_COLORS : NETWORK_COLORS, importance);
 
-const STOP = new Set(
-  `about above after again against also although always among another because been before being below between both
-   could does doing during each either every from have having here into itself just like more most much must never
-   other otherwise ours over really same should since some such than that their theirs them then there these they
-   this those though through under until upon very want wants were what when where which while whom whose will with
-   within without would your yours user users actually clear clarified start right enjoys prefers strongly dislikes
-   likes loves going featuring being built working adding called own its`.split(/\s+/),
-);
 
-/** The tags and key words a memory holds, most telling first, without repeats. */
-export function facetWords(node: Pick<MindNode, "label" | "summary" | "tags">, max: number) {
-  const seen = new Set(node.label.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
-  const out: string[] = [];
-  const push = (raw: string) => {
-    const w = raw.replace(/^name:/, "").replace(/[-_]+/g, " ").trim().toLowerCase();
-    if (w.length < 3 || seen.has(w) || out.length >= max) return;
-    seen.add(w);
-    out.push(w);
-  };
-  for (const tag of node.tags) push(tag);
-  for (const word of node.summary.toLowerCase().split(/[^a-z0-9'-]+/)) {
-    if (word.length >= 5 && !STOP.has(word) && !/^\d+$/.test(word)) push(word);
-  }
-  return out;
-}
 
-interface Facet {
-  el: HTMLDivElement;
-  obj: CSS2DObject;
-}
-
-/** Facet dots, their hair lines and their (mostly hidden) word labels. */
-function createFacets(
-  group: THREE.Group,
-  node: Pick<MindNode, "id" | "label" | "summary" | "tags">,
-  radius: number,
-  style: MapStyle,
-  color: THREE.Color,
-  light: boolean,
-) {
-  const words = facetWords(node, style === "network" ? (light ? 8 : 12) : light ? 6 : 8);
-  const rand = seeded(`${node.id}:facets`);
-  const dots: number[] = [];
-  const sizes: number[] = [];
-  const lines: number[] = [];
-  const facets: Facet[] = [];
-  const dir = new THREE.Vector3();
-  words.forEach((word, i) => {
-    // Spread the facets around the memory, a little more above than below.
-    const u = (i + 0.5) / words.length;
-    const phi = i * 2.399963 + rand() * 0.6;
-    const y = THREE.MathUtils.lerp(0.75, -0.55, u);
-    const s = Math.sqrt(1 - y * y);
-    dir.set(Math.cos(phi) * s, y, Math.sin(phi) * s).normalize();
-    const dist = radius * (1.9 + rand() * 1.1);
-    const p = dir.clone().multiplyScalar(dist);
-    dots.push(p.x, p.y, p.z);
-    sizes.push(0.8 + rand() * 0.6);
-    const a = dir.clone().multiplyScalar(radius * 1.02);
-    // A slight bend, so the hairs read as drawn rather than ruled.
-    const steps = 6;
-    const bend = new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(radius * 0.25);
-    let prev = a.clone();
-    for (let k = 1; k <= steps; k++) {
-      const t = k / steps;
-      const q = a.clone().lerp(p, t).addScaledVector(bend, Math.sin(Math.PI * t));
-      lines.push(prev.x, prev.y, prev.z, q.x, q.y, q.z);
-      prev = q;
-    }
-    const el = document.createElement("div");
-    el.className = "mind-facet";
-    el.dataset.style = style;
-    el.textContent = word;
-    el.style.opacity = "0";
-    const obj = new CSS2DObject(el);
-    obj.position.copy(p);
-    obj.center.set(p.x >= 0 ? -0.15 : 1.15, 0.5);
-    group.add(obj);
-    facets.push({ el, obj });
-  });
-
-  const hairColor = style === "tower" ? color.clone().lerp(new THREE.Color("#ffffff"), 0.25) : new THREE.Color("#f2e6dc");
-  const hairMaterial = createHairMaterial(hairColor, 0.3, style === "tower");
-  const lineGeometry = new THREE.BufferGeometry();
-  lineGeometry.setAttribute("position", new THREE.Float32BufferAttribute(lines, 3));
-  const hair = new THREE.LineSegments(lineGeometry, hairMaterial);
-  hair.raycast = () => undefined;
-  group.add(hair);
-
-  // Tower: fine glowing dots. Network: small glossy beads, lit like the memories.
-  let setDotOpacity: (o: number) => void;
-  if (style === "tower") {
-    const dotGeometry = new THREE.BufferGeometry();
-    dotGeometry.setAttribute("position", new THREE.Float32BufferAttribute(dots, 3));
-    dotGeometry.setAttribute("size", new THREE.Float32BufferAttribute(sizes, 1));
-    const dotMaterial = trackDots(
-      createDotMaterial({ color: color.clone().lerp(new THREE.Color("#fff6e8"), 0.3), size: 3, opacity: 0.9 }),
-    );
-    const points = new THREE.Points(dotGeometry, dotMaterial);
-    points.raycast = () => undefined;
-    group.add(points);
-    setDotOpacity = (o) => (dotMaterial.uniforms.uOpacity.value = o);
-  } else {
-    const beadMaterial = new THREE.MeshStandardMaterial({
-      color: color.clone().lerp(new THREE.Color("#efe6da"), 0.55),
-      roughness: 0.35,
-      metalness: 0,
-      transparent: true,
-    });
-    const beads = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12), beadMaterial, Math.max(1, words.length));
-    const m = new THREE.Matrix4();
-    for (let i = 0; i < words.length; i++) {
-      const s = radius * 0.2 * sizes[i];
-      m.makeScale(s, s, s).setPosition(dots[i * 3], dots[i * 3 + 1], dots[i * 3 + 2]);
-      beads.setMatrixAt(i, m);
-    }
-    beads.count = words.length;
-    beads.raycast = () => undefined;
-    group.add(beads);
-    setDotOpacity = (o) => (beadMaterial.opacity = Math.min(1, o));
-  }
-
-  return {
-    count: words.length,
-    update(alpha: number, wordsOn: number, active: number) {
-      hairMaterial.opacity = alpha * (0.22 + active * 0.4 + wordsOn * 0.25);
-      setDotOpacity(alpha * (0.7 + active * 0.3));
-      const next = (alpha * wordsOn).toFixed(2);
-      for (const f of facets) if (f.el.style.opacity !== next) f.el.style.opacity = next;
-    },
-  };
-}
 
 function selectionRing(group: THREE.Group, radius: number, color: THREE.ColorRepresentation) {
   const ring = new THREE.Sprite(
@@ -287,7 +150,8 @@ function towerMemory(
   orbits.raycast = () => undefined;
   group.add(orbits);
 
-  const facets = createFacets(group, node, radius, "tower", color, light);
+  // Nothing orbits a memory that could be mistaken for another memory.
+  const facets = { count: 0, update: (alpha: number, wordsOn: number, active: number) => void [alpha, wordsOn, active] };
   const ring = selectionRing(group, radius, 0xfff1dc);
   const pin = node.pinned ? pinRing(group, radius, 0xfff1dc) : null;
   hitTarget(group, radius);
@@ -354,7 +218,7 @@ function networkMemory(
   const sphere = new THREE.Mesh(new THREE.SphereGeometry(radius, 48, 32), material);
   group.add(sphere);
 
-  const facets = createFacets(group, node, radius, "network", color, light);
+  const facets = { count: 0, update: (alpha: number, wordsOn: number, active: number) => void [alpha, wordsOn, active] };
   const ring = selectionRing(group, radius, 0xffffff);
   const pin = node.pinned ? pinRing(group, radius, 0xf3e7da) : null;
   hitTarget(group, radius);

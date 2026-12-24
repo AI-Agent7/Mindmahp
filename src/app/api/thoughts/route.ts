@@ -38,6 +38,7 @@ export async function POST() {
         "content-type": "text/plain; charset=utf-8",
         "cache-control": "no-store",
         "x-thought-nodes": prepared.nodeIds.join(","),
+        "x-thought-links": prepared.linkIds.join(","),
       },
     });
   } catch (err) {

@@ -23,7 +23,8 @@ function collectIds(output: unknown): string[] {
   if (!output || typeof output !== "object") return [];
   const o = output as Record<string, unknown>;
   const ids: string[] = [];
-  for (const key of ["nodes", "memories"]) {
+  // Memories and the stored links (lines) a tool used or wrote.
+  for (const key of ["nodes", "memories", "links"]) {
     const arr = o[key];
     if (Array.isArray(arr)) for (const x of arr) if (x && typeof x.id === "string") ids.push(x.id);
   }
@@ -62,6 +63,7 @@ export function Chat({
   // React to tool results as they stream in: refresh the map and light up nodes.
   const seen = useRef(new Set<string>());
   const seenMeta = useRef(new Set<string>());
+  const turnUsed = useRef(new Set<string>());
   useEffect(() => {
     // Everything already in history counts as seen.
     for (const m of initialMessages) {
@@ -78,7 +80,7 @@ export function Chat({
       if (m.role !== "assistant") continue;
       if (m.metadata?.recalled && !seenMeta.current.has(m.id)) {
         seenMeta.current.add(m.id);
-        recalled.push(...m.metadata.recalled);
+        recalled.push(...m.metadata.recalled, ...(m.metadata.recalledLinks ?? []));
       }
       for (const p of m.parts) {
         if (!isToolUIPart(p) || p.state !== "output-available" || seen.current.has(p.toolCallId)) continue;
@@ -92,9 +94,26 @@ export function Chat({
         }
       }
     }
-    if (recalled.length) flash(recalled, "recalled");
+    if (recalled.length) {
+      flash(recalled, "recalled");
+      for (const id of recalled) turnUsed.current.add(id);
+    }
     if (needsRefresh) refresh().then(() => flash(changed, "changed"));
   }, [messages, refresh, flash]);
+
+  // Everything used for the reply in progress stays lit until he's done,
+  // then fades out.
+  useEffect(() => {
+    if (!busy) return;
+    const used = turnUsed.current;
+    const t = setInterval(() => {
+      if (used.size) flash([...used], "recalled");
+    }, 2000);
+    return () => {
+      clearInterval(t);
+      used.clear();
+    };
+  }, [busy, flash]);
 
   // Mirror the reply being worked out into the Thoughts section, live.
   useEffect(() => {

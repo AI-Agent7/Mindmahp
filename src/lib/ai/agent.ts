@@ -62,6 +62,8 @@ export function createMindAgent({ settings, memoryContext, demo }: AgentOptions)
 export interface MessageMetadata {
   /** Node ids recalled into the prompt for this turn. */
   recalled?: string[];
+  /** Stored link ids recall followed from those memories. */
+  recalledLinks?: string[];
   model?: string;
   demo?: boolean;
   createdAt?: number;

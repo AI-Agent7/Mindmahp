@@ -125,8 +125,11 @@ export function ThoughtsProvider({ children }: { children: ReactNode }) {
         return;
       }
       const nodeIds = (res.headers.get("x-thought-nodes") ?? "").split(",").filter(Boolean);
+      const linkIds = (res.headers.get("x-thought-links") ?? "").split(",").filter(Boolean);
+      // The memories and the exact lines between them he's thinking along.
+      const lit = [...nodeIds, ...linkIds];
       setMuse({ text: "", nodeIds, streaming: true, startedAt: Date.now() });
-      flash(nodeIds, "thinking");
+      flash(lit, "thinking");
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let text = "";
       let lastFlash = Date.now();
@@ -137,7 +140,7 @@ export function ThoughtsProvider({ children }: { children: ReactNode }) {
         setMuse((m) => (m ? { ...m, text } : m));
         // Keep the memories lit for as long as he's thinking about them.
         if (Date.now() - lastFlash > 2000) {
-          flash(nodeIds, "thinking");
+          flash(lit, "thinking");
           lastFlash = Date.now();
         }
       }

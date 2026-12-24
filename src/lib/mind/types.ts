@@ -51,6 +51,10 @@ export interface SearchHit {
   tags: string[];
   importance: number;
   score: number;
+  /** Cosine similarity to the query (null when no embedding was available). */
+  similarity?: number | null;
+  /** True when the query's words matched the memory's text or label. */
+  textMatch?: boolean;
 }
 
 export interface Settings {

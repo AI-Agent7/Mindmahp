@@ -102,9 +102,11 @@ export function hybridRank<T extends RankableDoc>(
   query: string,
   queryEmbedding: number[] | null,
   limit: number,
-): Array<{ doc: T; score: number }> {
+): Array<{ doc: T; score: number; similarity: number | null; textMatch: boolean }> {
   const pool = limit * 3;
   const scores = new Map<string, number>();
+  const sims = new Map<string, number>();
+  const text = new Set<string>();
   const add = (ranked: T[], weight: number) =>
     ranked.slice(0, pool).forEach((d, i) => {
       scores.set(d.id, (scores.get(d.id) ?? 0) + weight / (K + i + 1));
@@ -116,7 +118,8 @@ export function hybridRank<T extends RankableDoc>(
         .filter((d) => d.embedding)
         .map((d) => ({ d, s: cosine(queryEmbedding, d.embedding!) }))
         .sort((a, b) => b.s - a.s)
-        .map((x) => x.d),
+        .slice(0, pool)
+        .map((x) => (sims.set(x.d.id, x.s), x.d)),
       1.2,
     );
   }
@@ -127,7 +130,8 @@ export function hybridRank<T extends RankableDoc>(
       .map((d) => ({ d, s: lexicalScore(qTokens, d) }))
       .filter((x) => x.s > 0)
       .sort((a, b) => b.s - a.s)
-      .map((x) => x.d),
+      .slice(0, pool)
+      .map((x) => (text.add(x.d.id), x.d)),
     1,
   );
 
@@ -136,7 +140,8 @@ export function hybridRank<T extends RankableDoc>(
       .map((d) => ({ d, s: wordSimilarity(query, d.label) }))
       .filter((x) => x.s > 0.35)
       .sort((a, b) => b.s - a.s)
-      .map((x) => x.d),
+      .slice(0, pool)
+      .map((x) => (text.add(x.d.id), x.d)),
     0.8,
   );
 
@@ -145,8 +150,34 @@ export function hybridRank<T extends RankableDoc>(
     .map(([id, s]) => {
       const doc = byId.get(id)!;
       const boost = 1 + (doc.importance - 3) * 0.05 + (doc.pinned ? 0.1 : 0);
-      return { doc, score: s * boost };
+      return { doc, score: s * boost, similarity: sims.get(id) ?? null, textMatch: text.has(id) };
     })
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
+}
+
+/**
+ * How sure recall must be before a memory counts as "used". With a small
+ * mind, vector search ranks every memory, related or not, so ranking alone
+ * would light up (and feed the model) the whole map on every question.
+ */
+export const RELEVANCE = {
+  /** A memory with no word match needs at least this cosine similarity. */
+  minSimilarity: 0.66,
+  /** ...and must be within this much of the best match. */
+  spread: 0.07,
+} as const;
+
+/** Keep only the hits that really relate to the query. */
+export function relevantHits<H extends { similarity?: number | null; textMatch?: boolean }>(
+  hits: H[],
+): H[] {
+  const best = Math.max(-1, ...hits.map((h) => h.similarity ?? -1));
+  return hits.filter(
+    (h) =>
+      h.textMatch ||
+      (h.similarity != null &&
+        h.similarity >= RELEVANCE.minSimilarity &&
+        h.similarity >= best - RELEVANCE.spread),
+  );
 }

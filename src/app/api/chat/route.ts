@@ -39,7 +39,7 @@ export async function POST(req: Request) {
     // Memory is best-effort: a storage hiccup shouldn't block the reply.
     const memory = await buildMemoryContext(query).catch((err) => {
       console.error("[mindmahp] recall failed", err);
-      return { hits: [], text: "" };
+      return { hits: [], links: [], text: "" };
     });
 
     const agent = createMindAgent({ settings, memoryContext: memory.text, demo });
@@ -54,6 +54,7 @@ export async function POST(req: Request) {
         if (part.type === "start") {
           return {
             recalled: memory.hits.map((h) => h.id),
+            recalledLinks: memory.links.map((l) => l.id),
             model: demo ? "demo" : effectiveModelId(settings.model),
             demo,
             createdAt: Date.now(),
