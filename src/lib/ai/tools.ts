@@ -215,11 +215,17 @@ export function createMindTools() {
   };
 }
 
-export const isWebSearchEnabled = () => Boolean(process.env.TAVILY_API_KEY);
+/**
+ * Web search is on by default. Without a key it uses Tavily's free keyless
+ * access (rate-limited, no account); a TAVILY_API_KEY (free plan: 1,000
+ * searches a month, no card) raises the limit. WEB_SEARCH=off turns it off.
+ */
+export const isWebSearchEnabled = () => process.env.WEB_SEARCH !== "off";
+export const webSearchMode = () => (!isWebSearchEnabled() ? "off" : process.env.TAVILY_API_KEY ? "key" : "keyless");
 
 /**
  * Live web search through Tavily. Always defined (so message types are
- * stable) but only offered to the model when TAVILY_API_KEY is set.
+ * stable) but only offered to the model when web search is enabled.
  */
 export function createWebTools() {
   return {
@@ -232,13 +238,16 @@ export function createWebTools() {
       }),
       execute: async ({ query, maxResults }, { abortSignal }) => {
         const key = process.env.TAVILY_API_KEY;
-        if (!key) return { error: "Web search is not configured." };
         const res = await fetch("https://api.tavily.com/search", {
           method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+          headers: {
+            "content-type": "application/json",
+            ...(key ? { authorization: `Bearer ${key}` } : { "x-tavily-access-mode": "keyless" }),
+          },
           body: JSON.stringify({ query, max_results: maxResults, include_answer: true }),
           signal: abortSignal,
         });
+        if (res.status === 429) return { error: "Web search is busy right now (free limit reached). Try again in a little while." };
         if (!res.ok) return { error: `Search failed (${res.status})` };
         const data = (await res.json()) as {
           answer?: string;

@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { aiProvider } from "@/lib/ai/models";
 import { getStore } from "@/lib/mind/store";
+import { isWebSearchEnabled } from "@/lib/ai/tools";
 
 /** What the UI needs to know about how the server is configured. */
 export async function GET() {
@@ -10,6 +11,6 @@ export async function GET() {
     storage: store.kind,
     demo: aiProvider() === "demo",
     provider: aiProvider(),
-    webSearch: Boolean(process.env.TAVILY_API_KEY),
+    webSearch: isWebSearchEnabled(),
   });
 }
