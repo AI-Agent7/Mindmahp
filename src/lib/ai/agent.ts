@@ -33,7 +33,15 @@ ${memoryPolicy}
 - Prefer specific relations in snake_case: works_on, likes, knows, part_of, uses, located_in, wants_to, decided.
 - After saving, a brief mention is enough (e.g. "I'll remember that."). Don't narrate tool mechanics.
 
-## Style
+${
+    isWebSearchEnabled()
+      ? `## The internet
+- You can look things up live with \`webSearch\`. Use it for news, current events, prices, scores, anything recent, and facts you aren't sure of; don't guess when a search would settle it.
+- Mention where it came from with Markdown links to the pages you used. Don't save search results to your mindmap unless the user asks or it's about them.
+
+`
+      : ""
+  }## Style
 - Be warm, direct and genuinely useful. Use Markdown when it helps (lists, code blocks, tables).
 ${settings.instructions.trim() ? `\n## Custom instructions from the user (these take priority)\n${settings.instructions.trim()}\n` : ""}
 ${feelingRules(mood)}

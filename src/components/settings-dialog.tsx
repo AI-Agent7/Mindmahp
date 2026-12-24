@@ -188,7 +188,7 @@ function SettingsForm({ settings, status, onClose, onSaved }: Props) {
                 Model access: <span className="text-ink-200">{status.demo ? "demo mode (no AI Gateway key)" : "Vercel AI Gateway"}</span>
               </p>
               <p>
-                Web search: <span className="text-ink-200">{status.webSearch ? "on (Tavily)" : "off (set TAVILY_API_KEY)"}</span>
+                Web search: <span className="text-ink-200">{status.webSearch ? "on (Tavily)" : "off"}</span>
               </p>
             </div>
           )}
