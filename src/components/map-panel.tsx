@@ -8,6 +8,7 @@ import { KIND_STYLE } from "@/lib/client/kinds";
 import { NODE_KINDS } from "@/lib/mind/types";
 import { useMind } from "./mind-provider";
 import { NodeInspector } from "./node-inspector";
+import { LinkInspector, Playback, useGrowthSteps, visibleAt } from "./map-extras";
 import type { MapView } from "./mind-canvas";
 import { LAYER_COLORS } from "./mind3d/tower";
 
@@ -78,6 +79,11 @@ export function MapPanel({
   const [adding, setAdding] = useState(false);
   const [newLabel, setNewLabel] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
+  const [edgeId, setEdgeId] = useState<string | null>(null);
+  const [step, setStep] = useState<number | null>(null);
+  const steps = useGrowthSteps(graph);
+  const visible = useMemo(() => visibleAt(steps, step), [steps, step]);
+  const compact = size.height > 0 && size.height < 430;
   const view = useSyncExternalStore(viewStore.subscribe, viewStore.get, () => "tower" as MapView);
   const chooseView = viewStore.set;
 
@@ -184,7 +190,17 @@ export function MapPanel({
 
       <div ref={ref} className="relative min-h-0 flex-1 overflow-hidden">
         {size.width > 0 && (
-          <MindCanvas key={view} view={view} width={size.width} height={size.height} query={query} fitNonce={fitNonce} />
+          <MindCanvas
+            key={view}
+            view={view}
+            width={size.width}
+            height={size.height}
+            query={query}
+            fitNonce={fitNonce}
+            visible={visible}
+            selectedEdgeId={edgeId}
+            onSelectEdge={setEdgeId}
+          />
         )}
 
         {!loading && graph.nodes.length === 0 && !error && (
@@ -203,8 +219,8 @@ export function MapPanel({
           </div>
         )}
 
-        {view === "tower" && graph.nodes.length > 0 && !selectedId && (
-          <div className="pointer-events-none absolute bottom-3 left-3 rounded-lg bg-ink-950/60 px-2.5 py-1.5 text-[11px] text-ink-300 backdrop-blur">
+        {view === "tower" && graph.nodes.length > 0 && !selectedId && !compact && (
+          <div className="pointer-events-none absolute left-3 top-3 rounded-lg bg-ink-950/60 px-2.5 py-1.5 text-[11px] text-ink-300 backdrop-blur">
             <div className="flex justify-between gap-6">
               <span>Faint</span>
               <span>Core memory</span>
@@ -215,8 +231,8 @@ export function MapPanel({
             />
           </div>
         )}
-        {view === "globe" && kindsInUse.length > 0 && !selectedId && (
-          <ul className="pointer-events-none absolute bottom-3 left-3 flex max-w-[70%] flex-wrap gap-x-3 gap-y-1 rounded-lg bg-ink-950/60 px-2.5 py-1.5 text-[11px] text-ink-300 backdrop-blur">
+        {view === "globe" && kindsInUse.length > 0 && !selectedId && !compact && (
+          <ul className="pointer-events-none absolute left-3 top-3 flex max-w-[70%] flex-wrap gap-x-3 gap-y-1 rounded-lg bg-ink-950/60 px-2.5 py-1.5 text-[11px] text-ink-300 backdrop-blur">
             {kindsInUse.map((k) => (
               <li key={k} className="flex items-center gap-1.5">
                 <span className="size-2 rounded-full" style={{ background: KIND_STYLE[k].color }} />
@@ -226,6 +242,13 @@ export function MapPanel({
           </ul>
         )}
 
+        {graph.nodes.length > 0 && !selectedId && !edgeId && (
+          <div className="pointer-events-none absolute inset-x-2 bottom-[max(0.5rem,env(safe-area-inset-bottom))] mx-auto max-w-xl">
+            <Playback steps={steps} step={step} onStep={setStep} compact={compact} />
+          </div>
+        )}
+
+        {edgeId && !selectedId && <LinkInspector key={edgeId} edgeId={edgeId} onClose={() => setEdgeId(null)} />}
         {selectedId && <NodeInspector key={selectedId} nodeId={selectedId} onClose={() => select(null)} />}
       </div>
     </section>

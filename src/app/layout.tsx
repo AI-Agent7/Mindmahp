@@ -12,6 +12,9 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: "#07080c",
+  // Lets the page reach under Safari's bars; content keeps clear of them
+  // with env(safe-area-inset-*) padding.
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

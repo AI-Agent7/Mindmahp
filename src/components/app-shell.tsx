@@ -11,6 +11,7 @@ import {
   Network,
   MessageCircle,
   X,
+  Rows2,
 } from "lucide-react";
 import type { MindUIMessage } from "@/lib/ai/agent";
 import { api } from "@/lib/client/api";
@@ -64,7 +65,9 @@ function Shell({
   const [mobileSidebar, setMobileSidebar] = useState(false);
   const [mapOpen, setMapOpen] = useState(true);
   const [mapExpanded, setMapExpanded] = useState(false);
-  const [mobileTab, setMobileTab] = useState<"chat" | "map">("chat");
+  // On a phone the map sits above the chat by default, so it can be watched
+  // growing while you talk; Chat or Map alone are one tap away.
+  const [mobileTab, setMobileTab] = useState<"chat" | "both" | "map">("both");
 
   const loadConversations = useCallback(() => {
     api.conversations().then(setConversations).catch(() => undefined);
@@ -181,7 +184,7 @@ function Shell({
   );
 
   return (
-    <div className="app-backdrop flex h-dvh flex-col">
+    <div className="app-backdrop flex h-dvh flex-col pb-[env(safe-area-inset-bottom)]">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-white/5 px-2.5">
         <IconButton label="Toggle chats" onClick={() => setSidebarOpen((v) => !v)} className="hidden md:grid">
           <PanelLeft className="size-4" />
@@ -197,16 +200,23 @@ function Shell({
 
         <div className="ml-auto flex items-center gap-1">
           <div className="mr-1 flex rounded-lg bg-white/5 p-0.5 md:hidden" role="tablist">
-            {(["chat", "map"] as const).map((t) => (
+            {(
+              [
+                ["chat", "Chat", MessageCircle],
+                ["both", "Both", Rows2],
+                ["map", "Map", Network],
+              ] as const
+            ).map(([t, label, Icon]) => (
               <button
                 key={t}
                 role="tab"
                 aria-selected={mobileTab === t}
+                aria-label={t === "both" ? "Map and chat together" : label}
                 onClick={() => setMobileTab(t)}
-                className={`flex h-7 items-center gap-1 rounded-md px-2.5 text-xs ${mobileTab === t ? "bg-white/10 text-white" : "text-ink-400"}`}
+                className={`flex h-7 items-center gap-1 rounded-md px-2 text-xs ${mobileTab === t ? "bg-white/10 text-white" : "text-ink-400"}`}
               >
-                {t === "chat" ? <MessageCircle className="size-3.5" /> : <Network className="size-3.5" />}
-                {t === "chat" ? "Chat" : "Map"}
+                <Icon className="size-3.5" />
+                {label}
               </button>
             ))}
           </div>
@@ -219,12 +229,12 @@ function Shell({
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {sidebarOpen && (
           <aside className="hidden w-64 shrink-0 border-r border-white/5 md:block">{sidebar}</aside>
         )}
 
-        <main className={`min-w-0 flex-1 ${mobileTab === "map" ? "hidden md:block" : ""}`}>
+        <main className={`order-2 min-h-0 min-w-0 flex-1 md:order-none ${mobileTab === "map" ? "hidden md:block" : ""}`}>
           {active.messages ? (
             <Chat
               key={active.id}
@@ -240,10 +250,14 @@ function Shell({
           )}
         </main>
 
-        {(mapOpen || mobileTab === "map") && (
+        {(mapOpen || mobileTab !== "chat") && (
           <div
-            className={`min-w-0 border-l border-white/5 bg-ink-950/40 ${
-              mobileTab === "map" ? "flex-1 md:flex-none" : "hidden md:block"
+            className={`order-1 min-h-0 min-w-0 border-white/5 bg-ink-950/40 md:order-none md:border-l ${
+              mobileTab === "map"
+                ? "flex-1 md:flex-none"
+                : mobileTab === "both"
+                  ? "h-[50%] shrink-0 border-b md:h-auto md:border-b-0"
+                  : "hidden md:block"
             } ${mapOpen ? (mapExpanded ? "md:w-[62%]" : "md:w-[42%]") : "md:hidden"} transition-[width] duration-300`}
           >
             <MapPanel expanded={mapExpanded} onToggleExpanded={() => setMapExpanded((v) => !v)} />

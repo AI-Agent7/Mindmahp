@@ -127,3 +127,57 @@ body {
   white-space: nowrap;
   pointer-events: none;
 }
+
+/* What a link means, shown at its middle when it's in focus. */
+.mind-link-label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #f4e7b8;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(7, 8, 12, 0.72);
+  border: 1px solid rgba(244, 231, 184, 0.25);
+  white-space: nowrap;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+
+/* Playback slider. */
+.mind-range {
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.mind-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f1d2b0 0 var(--fill), rgba(255, 255, 255, 0.12) var(--fill));
+}
+.mind-range::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f1d2b0 0 var(--fill), rgba(255, 255, 255, 0.12) var(--fill));
+}
+.mind-range::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -7px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff6e8;
+  box-shadow: 0 0 0 4px rgba(241, 210, 176, 0.25), 0 0 12px rgba(241, 210, 176, 0.6);
+}
+.mind-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff6e8;
+}
+.mind-range:focus-visible {
+  outline: 2px solid rgba(139, 124, 255, 0.6);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
