@@ -106,6 +106,7 @@ const fibreFragment = /* glsl */ `
   uniform float uOpacity;
   uniform float uFlow;
   uniform float uFade;
+  uniform float uGrow;
   varying vec3 vColor;
   varying float vT;
   varying float vSeed;
@@ -113,8 +114,12 @@ const fibreFragment = /* glsl */ `
     float shimmer = 0.6 + 0.4 * sin(vSeed * 41.0 + uTime * (0.4 + vSeed * 0.6));
     float fade = mix(1.0, 1.0 - vT, uFade);
     float pulse = pow(0.5 + 0.5 * sin(vT * 9.0 - uTime * 3.2 + vSeed * 6.2831), 10.0);
-    float a = uOpacity * shimmer * fade + uFlow * pulse * fade;
-    gl_FragColor = vec4(vColor * (1.0 + uFlow * pulse * 1.5), a);
+    // While a link is being drawn, only the part up to uGrow shows, with a
+    // bright head at the drawing front.
+    if (vT > uGrow) discard;
+    float head = uGrow < 0.999 ? smoothstep(0.12, 0.0, uGrow - vT) : 0.0;
+    float a = uOpacity * shimmer * fade + uFlow * pulse * fade + head * 0.9;
+    gl_FragColor = vec4(vColor * (1.0 + uFlow * pulse * 1.5 + head * 1.2), a);
   }
 `;
 
@@ -125,6 +130,7 @@ export function createFibreMaterial(opacity: number, fade = 0) {
       uOpacity: { value: opacity },
       uFlow: { value: 0 },
       uFade: { value: fade },
+      uGrow: { value: 1 },
     },
     vertexShader: fibreVertex,
     fragmentShader: fibreFragment,
@@ -149,9 +155,15 @@ interface Strand {
 }
 
 export interface LinkBundle {
-  object: THREE.LineSegments;
+  /** Group holding the fibres, the travelling beads and a tap target. */
+  object: THREE.Group;
   material: FibreMaterial;
+  beadMaterial: THREE.PointsMaterial;
   update(start: THREE.Vector3, end: THREE.Vector3, sourceR: number, targetR: number): void;
+  /** Moves the beads along the link; `grow` (0..1) is how much is drawn. */
+  tick(time: number, grow: number): void;
+  /** Midpoint of the link's centre curve, in the link's space. */
+  midpoint(out: THREE.Vector3): THREE.Vector3;
 }
 
 /**
@@ -210,9 +222,48 @@ export function createLinkBundle(
   geometry.setAttribute("t", new THREE.BufferAttribute(ts, 1));
   geometry.setAttribute("seed", new THREE.BufferAttribute(seeds, 1));
   const material = createFibreMaterial(0.12);
-  const object = new THREE.LineSegments(geometry, material);
-  object.frustumCulled = false;
-  object.renderOrder = 1;
+  const lines = new THREE.LineSegments(geometry, material);
+  lines.frustumCulled = false;
+  lines.renderOrder = 1;
+  // Fibres are drawn, not tapped: the tap target below is far easier to hit.
+  lines.raycast = () => undefined;
+  const object = new THREE.Group();
+  object.add(lines);
+
+  // Beads of light that travel along the link: what passes between the two
+  // memories. Their count follows the link's strength.
+  const beadCount = Math.max(2, Math.min(7, Math.round(strands / 9)));
+  const beadPositions = new Float32Array(beadCount * 3);
+  const beadGeometry = new THREE.BufferGeometry();
+  beadGeometry.setAttribute("position", new THREE.BufferAttribute(beadPositions, 3).setUsage(THREE.DynamicDrawUsage));
+  const beadColor = from.clone().lerp(to, 0.5).lerp(new THREE.Color(0xffffff), 0.35);
+  const beadMaterial = new THREE.PointsMaterial({
+    map: getGlowTexture(),
+    color: beadColor,
+    size: 7,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const beads = new THREE.Points(beadGeometry, beadMaterial);
+  beads.frustumCulled = false;
+  beads.raycast = () => undefined;
+  object.add(beads);
+  const beadPhase = Array.from({ length: beadCount }, (_, i) => i / beadCount + rand() * 0.15);
+  const beadSpeed = 0.07 + rand() * 0.05;
+
+  // Generous invisible tap target along the middle of the link.
+  const hit = new THREE.Mesh(
+    new THREE.CylinderGeometry(1, 1, 1, 6, 1, true),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  object.add(hit);
+  const c0 = new THREE.Vector3();
+  const c1 = new THREE.Vector3();
+  const c2 = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
 
   const p0 = new THREE.Vector3();
   const p1 = new THREE.Vector3();
@@ -230,11 +281,44 @@ export function createLinkBundle(
       .addScaledVector(p2, t * t);
   };
 
+  const centre = (t: number, out: THREE.Vector3) => {
+    const u = 1 - t;
+    return out
+      .copy(c0)
+      .multiplyScalar(u * u)
+      .addScaledVector(c1, 2 * u * t)
+      .addScaledVector(c2, t * t);
+  };
+
   return {
     object,
     material,
+    beadMaterial,
+    midpoint: (out) => centre(0.5, out),
+    tick(time, grow) {
+      for (let b = 0; b < beadCount; b++) {
+        const t = (beadPhase[b] + time * beadSpeed) % 1;
+        // Beads only travel over the part of the link that is drawn.
+        centre(t * grow, pt);
+        beadPositions[b * 3] = pt.x;
+        beadPositions[b * 3 + 1] = pt.y;
+        beadPositions[b * 3 + 2] = pt.z;
+      }
+      beadGeometry.attributes.position.needsUpdate = true;
+    },
     update(start, end, sourceR, targetR) {
       const len = start.distanceTo(end);
+      // The centre curve the beads and the tap target follow.
+      c0.copy(start);
+      c2.copy(end);
+      c1.copy(start).add(end).multiplyScalar(0.5);
+      if (tower) c1.y -= len * 0.18;
+      else c1.multiplyScalar(0.8);
+      const a = centre(0.3, mid);
+      const b = centre(0.7, prev);
+      hit.position.copy(a).add(b).multiplyScalar(0.5);
+      hit.scale.set(Math.max(4, len * 0.03), Math.max(1, a.distanceTo(b)), Math.max(4, len * 0.03));
+      hit.quaternion.setFromUnitVectors(up, prev.clone().sub(mid).normalize());
       let i = 0;
       for (const strand of list) {
         p0.copy(start).addScaledVector(strand.startOffset, sourceR);

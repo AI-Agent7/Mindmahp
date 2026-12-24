@@ -12,7 +12,6 @@ import { createFibreMaterial, getGlowTexture, getRingTexture, seeded, type NodeV
 export const LAYER_COLORS = ["#d8cf7a", "#ece3c6", "#f1d2b0", "#e58a6a", "#dd4a3c"] as const;
 export const layerColor = (importance: number) =>
   new THREE.Color(LAYER_COLORS[THREE.MathUtils.clamp(Math.round(importance), 1, 5) - 1]);
-const THREAD = new THREE.Color("#d9c75a");
 
 /** Vertical distance between importance layers, in world units. */
 export const layerSpacing = (count: number) => 44 + 6 * Math.sqrt(Math.max(1, count));
@@ -20,8 +19,38 @@ export const layerSpacing = (count: number) => 44 + 6 * Math.sqrt(Math.max(1, co
 export const HALF_HEIGHT_PER_SPACING = 1 / 0.35;
 
 export interface TowerNodeVisual extends NodeVisual {
-  /** Fine threads falling from the node to the floor; scale.y = drop height. */
-  drops: THREE.LineSegments;
+  /** Rim-lit glass ball inside the wireframe. */
+  fillMaterial: THREE.ShaderMaterial;
+}
+
+/** Glassy rim light: bright at the edge, clear in the middle, like a lens. */
+function createRimMaterial(color: THREE.Color) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: color }, uOpacity: { value: 0.55 } },
+    vertexShader: /* glsl */ `
+      varying vec3 vNormal;
+      varying vec3 vView;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vView = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec3 vNormal;
+      varying vec3 vView;
+      void main() {
+        float rim = pow(1.0 - abs(dot(vNormal, vView)), 2.2);
+        gl_FragColor = vec4(uColor * (0.35 + rim * 1.1), (0.06 + rim * 0.6) * uOpacity);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
 }
 
 export function createTowerNode(
@@ -64,16 +93,8 @@ export function createTowerNode(
   group.add(hot);
 
   // A softly filled ball for volume, wrapped in a fine wireframe.
-  const fill = new THREE.Mesh(
-    new THREE.SphereGeometry(radius, 16, 12),
-    new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.09,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
+  const fillMaterial = createRimMaterial(color);
+  const fill = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 24), fillMaterial);
   group.add(fill);
 
   const shellMaterial = new THREE.LineBasicMaterial({
@@ -88,35 +109,14 @@ export function createTowerNode(
     shellMaterial,
   );
   group.add(shell);
+  shell.rotation.set(rand() * Math.PI, rand() * Math.PI, 0);
 
-  // Drop threads: straight down with a little spread, fading as they fall.
-  const count = Math.round((light ? 6 : 10) + importance * (light ? 2.5 : 4));
-  const pos = new Float32Array(count * 2 * 3);
-  const cols = new Float32Array(count * 2 * 3);
-  const ts = new Float32Array(count * 2);
-  const seeds = new Float32Array(count * 2);
-  for (let i = 0; i < count; i++) {
-    const a = rand() * Math.PI * 2;
-    const r0 = radius * 0.6 * Math.sqrt(rand());
-    const spread = radius * (0.5 + rand() * 2.5);
-    const seed = rand();
-    // Top end (unit y = 0) at the node, bottom end (unit y = -1) at the floor.
-    pos.set([Math.cos(a) * r0, 0, Math.sin(a) * r0], i * 6);
-    pos.set([Math.cos(a) * (r0 + spread), -1, Math.sin(a) * (r0 + spread)], i * 6 + 3);
-    const top = color.clone().lerp(THREAD, 0.35);
-    cols.set([top.r, top.g, top.b, THREAD.r, THREAD.g, THREAD.b], i * 6);
-    ts.set([0, 1], i * 2);
-    seeds.set([seed, seed], i * 2);
-  }
-  const dropGeometry = new THREE.BufferGeometry();
-  dropGeometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  dropGeometry.setAttribute("color", new THREE.BufferAttribute(cols, 3));
-  dropGeometry.setAttribute("t", new THREE.BufferAttribute(ts, 1));
-  dropGeometry.setAttribute("seed", new THREE.BufferAttribute(seeds, 1));
-  const spikeMaterial = createFibreMaterial(0.3, 0.85);
-  const drops = new THREE.LineSegments(dropGeometry, spikeMaterial);
-  drops.frustumCulled = false;
-  group.add(drops);
+  // Shell rotation and opacity are animated by the canvas; nothing hangs
+  // below a memory, so every line on screen is a real link.
+  const spikeMaterial = createFibreMaterial(0, 0);
+  const spikes = new THREE.LineSegments(new THREE.BufferGeometry(), spikeMaterial);
+  spikes.visible = false;
+  group.add(spikes);
 
   const hit = new THREE.Mesh(
     new THREE.SphereGeometry(Math.max(radius * 1.8, 8), 10, 8),
@@ -145,9 +145,9 @@ export function createTowerNode(
     hot,
     shell,
     shellMaterial,
-    spikes: drops,
+    spikes,
     spikeMaterial,
-    drops,
+    fillMaterial,
     ring,
     pin,
     radius,
