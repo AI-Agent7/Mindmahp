@@ -12,8 +12,10 @@ export async function prepareThought(store: MindStore) {
   const seeds = pickSeeds(graph, new Set(recent.flatMap((t) => t.nodeIds)));
   if (!seeds) return null;
   const nodeIds = [seeds.focus.id, ...seeds.related.map((r) => r.node.id)];
+  // The stored links his mind follows from the focus memory.
+  const linkIds = seeds.related.map((r) => r.edge.id);
   const { system, prompt } = musePrompt(settings, seeds, recent.slice(0, 4).map((t) => t.text));
-  return { settings, seeds, nodeIds, system, prompt };
+  return { settings, seeds, nodeIds, linkIds, system, prompt };
 }
 
 type Prepared = NonNullable<Awaited<ReturnType<typeof prepareThought>>>;

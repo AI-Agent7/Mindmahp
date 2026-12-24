@@ -5,7 +5,7 @@ import { getStore } from "@/lib/mind/store";
 import {
   link,
   patchNode,
-  recall,
+  recallWithLinks,
   resolveNode,
   upsertNode,
   type NodeChange,
@@ -43,13 +43,13 @@ export function createMindTools() {
   return {
     recall: tool({
       description:
-        "Search your mindmap memory (semantic + keyword). Use it whenever past knowledge about the user, their projects or earlier conversations could help, beyond the memories already shown in your instructions.",
+        "Search your mindmap memory (semantic + keyword) and follow each match's stored links one step. Returns only memories that really relate to the query (possibly none). Use it whenever past knowledge about the user, their projects or earlier conversations could help, beyond the memories already shown in your instructions.",
       inputSchema: z.object({
         query: z.string().min(1).describe("What you are trying to remember"),
         limit: z.number().int().min(1).max(20).default(8),
       }),
       execute: async ({ query, limit }) => {
-        const hits = await recall(query, limit);
+        const { hits, links } = await recallWithLinks(query, limit);
         return {
           memories: hits.map((h) => ({
             id: h.id,
@@ -59,6 +59,7 @@ export function createMindTools() {
             tags: h.tags,
             importance: h.importance,
           })),
+          links: links.map((l) => ({ id: l.id, from: l.from, relation: l.relation, to: l.to })),
         };
       },
     }),
@@ -80,6 +81,7 @@ export function createMindTools() {
           center: { id: node.id, label: node.label, summary: node.summary },
           nodes: g.nodes.map((n) => ({ id: n.id, label: n.label, kind: n.kind, summary: n.summary })),
           links: g.edges.map((e) => ({
+            id: e.id,
             from: labelOf.get(e.sourceId),
             relation: e.relation,
             to: labelOf.get(e.targetId),

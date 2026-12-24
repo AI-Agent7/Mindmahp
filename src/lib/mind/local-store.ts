@@ -230,7 +230,7 @@ export class LocalStore implements MindStore {
 
   search(query: string, embedding: number[] | null, limit: number) {
     return this.read((d): SearchHit[] =>
-      hybridRank(d.nodes, query, embedding, limit).map(({ doc, score }) => ({
+      hybridRank(d.nodes, query, embedding, limit).map(({ doc, score, similarity, textMatch }) => ({
         id: doc.id,
         label: doc.label,
         summary: doc.summary,
@@ -238,6 +238,8 @@ export class LocalStore implements MindStore {
         tags: doc.tags,
         importance: doc.importance,
         score,
+        similarity,
+        textMatch,
       })),
     );
   }

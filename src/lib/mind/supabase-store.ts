@@ -224,15 +224,19 @@ export class SupabaseStore implements MindStore {
   }
 
   async search(query: string, embedding: number[] | null, limit: number): Promise<SearchHit[]> {
-    const { data, error } = await this.db.rpc("search_nodes", {
+    const { data, error } = await this.db.rpc("search_nodes_v2", {
       query_text: query,
       query_embedding: vec(embedding),
       match_count: limit,
     });
     if (error) fail(error);
-    return (data as Array<Omit<SearchHit, "score"> & { score: number }>).map((r) => ({
+    return (
+      data as Array<Omit<SearchHit, "textMatch"> & { text_match?: boolean | null }>
+    ).map(({ text_match, ...r }) => ({
       ...r,
       tags: r.tags ?? [],
+      similarity: r.similarity ?? null,
+      textMatch: Boolean(text_match),
     }));
   }
 
