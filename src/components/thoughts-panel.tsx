@@ -203,7 +203,7 @@ function JournalEntry({ t, now }: { t: Thought; now: number }) {
 }
 
 /** One line of what's on his mind right now, for the collapsed phone strip. */
-function useTicker() {
+export function useTicker() {
   const { muse, reply, journal } = useThoughts();
   if (reply?.streaming) {
     const steps = replySteps(reply);

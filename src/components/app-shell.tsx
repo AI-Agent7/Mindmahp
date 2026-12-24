@@ -1,7 +1,7 @@
 "use client";
 
 import { generateId } from "ai";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import {
   MessageSquarePlus,
   PanelLeft,
@@ -12,6 +12,7 @@ import {
   MessageCircle,
   X,
   Rows2,
+  LayoutGrid,
 } from "lucide-react";
 import type { MindUIMessage } from "@/lib/ai/agent";
 import { api } from "@/lib/client/api";
@@ -23,6 +24,18 @@ import { SettingsDialog } from "./settings-dialog";
 import { ThoughtsPanel } from "./thoughts-panel";
 import { MoodBadge } from "./mood-badge";
 import { ThoughtsProvider } from "./thoughts-provider";
+import { layoutStore, type LayoutId } from "./layouts/config";
+import { LayoutPicker, type Slots } from "./layouts/parts";
+import { ImmersiveLayout, JournalLayout, MissionLayout, SheetLayout, StudioLayout, TabsLayout } from "./layouts/views";
+
+const LAYOUT_VIEWS: Record<Exclude<LayoutId, "classic">, (p: { slots: Slots }) => React.ReactNode> = {
+  mission: MissionLayout,
+  immersive: ImmersiveLayout,
+  tabs: TabsLayout,
+  sheet: SheetLayout,
+  journal: JournalLayout,
+  studio: StudioLayout,
+};
 
 function writeConversationId(id: string) {
   const url = new URL(window.location.href);
@@ -92,6 +105,9 @@ function Shell({
   const [phoneThoughtsOpen, setPhoneThoughtsOpen] = useState(false);
   const keyboardOpen = useKeyboardOpen();
   const phoneThoughtsExpanded = phoneThoughtsOpen && !keyboardOpen;
+  // null until this device's choice is read (avoids drawing one layout, then another).
+  const layout = useSyncExternalStore(layoutStore.subscribe, layoutStore.get, () => null);
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const loadConversations = useCallback(() => {
     api.conversations().then(setConversations).catch(() => undefined);
@@ -186,6 +202,24 @@ function Shell({
     </nav>
   );
 
+  const chat = (
+    <>
+          {active.messages ? (
+            <Chat
+              key={active.id}
+              conversationId={active.id}
+              initialMessages={active.messages}
+              botName={settings.botName}
+              onActivity={loadConversations}
+            />
+          ) : (
+            <div className="grid h-full place-items-center">
+              <div className="size-8 rounded-full orb animate-pulse-soft" aria-label="Loading conversation" />
+            </div>
+          )}
+    </>
+  );
+
   const badges = (
     <div className="hidden items-center gap-1.5 sm:flex">
       {status?.demo && (
@@ -207,7 +241,26 @@ function Shell({
     </div>
   );
 
+  const slots: Slots = {
+    chat,
+    sidebar,
+    botName: settings.botName,
+    keyboardOpen,
+    openChats: () => setMobileSidebar(true),
+    openSettings: () => setSettingsOpen(true),
+    openPicker: () => setPickerOpen(true),
+  };
+  const View = layout && layout !== "classic" ? LAYOUT_VIEWS[layout] : null;
+
   return (
+    <>
+    {layout === null ? (
+      <div className="grid h-dvh place-items-center bg-ink-950">
+        <div className="size-8 rounded-full orb animate-pulse-soft" aria-label="Loading" />
+      </div>
+    ) : View ? (
+      <View slots={slots} />
+    ) : (
     <div className="app-backdrop flex h-dvh flex-col pb-[env(safe-area-inset-bottom)]">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-white/5 px-2.5">
         <IconButton label="Toggle chats" onClick={() => setSidebarOpen((v) => !v)} className="hidden md:grid">
@@ -241,6 +294,9 @@ function Shell({
               </button>
             ))}
           </div>
+          <IconButton label="Change layout" onClick={() => setPickerOpen(true)}>
+            <LayoutGrid className="size-4" />
+          </IconButton>
           <IconButton label="Customize bot" onClick={() => setSettingsOpen(true)}>
             <Settings2 className="size-4" />
           </IconButton>
@@ -264,19 +320,7 @@ function Shell({
         )}
 
         <main className={`order-3 min-h-0 min-w-0 flex-1 md:order-none ${mobileTab === "map" ? "hidden md:block" : ""}`}>
-          {active.messages ? (
-            <Chat
-              key={active.id}
-              conversationId={active.id}
-              initialMessages={active.messages}
-              botName={settings.botName}
-              onActivity={loadConversations}
-            />
-          ) : (
-            <div className="grid h-full place-items-center">
-              <div className="size-8 rounded-full orb animate-pulse-soft" aria-label="Loading conversation" />
-            </div>
-          )}
+          {chat}
         </main>
 
         {(mapOpen || mobileTab !== "chat") && (
@@ -303,8 +347,11 @@ function Shell({
         )}
       </div>
 
+    </div>
+    )}
+
       {mobileSidebar && (
-        <div className="fixed inset-0 z-40 md:hidden" onClick={() => setMobileSidebar(false)}>
+        <div className={`theme-dark fixed inset-0 z-40 ${View ? "" : "md:hidden"}`} onClick={() => setMobileSidebar(false)}>
           <div className="absolute inset-0 bg-black/60" />
           <aside className="panel absolute inset-y-0 left-0 w-72 animate-fade-in" onClick={(e) => e.stopPropagation()}>
             <div className="flex justify-end p-2">
@@ -324,6 +371,15 @@ function Shell({
         onClose={() => setSettingsOpen(false)}
         onSaved={setSettings}
       />
-    </div>
+      <LayoutPicker
+        open={pickerOpen}
+        current={layout ?? "classic"}
+        onPick={(id) => {
+          layoutStore.set(id);
+          setPickerOpen(false);
+        }}
+        onClose={() => setPickerOpen(false)}
+      />
+    </>
   );
 }

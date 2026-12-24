@@ -54,7 +54,7 @@ export const memoryColor = (style: MapStyle, importance: number) =>
 
 
 
-function selectionRing(group: THREE.Group, radius: number, color: THREE.ColorRepresentation) {
+export function selectionRing(group: THREE.Group, radius: number, color: THREE.ColorRepresentation) {
   const ring = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: getRingTexture(false), color, transparent: true, opacity: 0, depthWrite: false }),
   );
@@ -64,7 +64,7 @@ function selectionRing(group: THREE.Group, radius: number, color: THREE.ColorRep
   return ring;
 }
 
-function pinRing(group: THREE.Group, radius: number, color: THREE.ColorRepresentation) {
+export function pinRing(group: THREE.Group, radius: number, color: THREE.ColorRepresentation) {
   const pin = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: getRingTexture(true), color, transparent: true, opacity: 0.5, depthWrite: false }),
   );
@@ -74,7 +74,7 @@ function pinRing(group: THREE.Group, radius: number, color: THREE.ColorRepresent
 }
 
 /** Invisible, generous tap target. */
-function hitTarget(group: THREE.Group, radius: number) {
+export function hitTarget(group: THREE.Group, radius: number) {
   const hit = new THREE.Mesh(
     new THREE.SphereGeometry(Math.max(radius * 1.7, 8), 10, 8),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),

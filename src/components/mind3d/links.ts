@@ -11,7 +11,20 @@ import { createDotMaterial, trackDots, type DotMaterial } from "./materials";
  */
 
 const SEGMENTS = 24;
-export type LinkStyle = "tower" | "network";
+
+/** How a string is drawn; comes from the map's look. */
+export interface LinkLook {
+  curve: "sag" | "straight" | "arc" | "dendrite";
+  thread: string;
+  threadMix: number;
+  width: number;
+  activeColor: string;
+  additive: boolean;
+  /** Golden-middle strings (the tower) vs an even blend. */
+  bellyMix?: boolean;
+  /** Stable per-link randomness (dendrite wander). */
+  seed: number;
+}
 
 export interface LinkState {
   time: number;
@@ -35,24 +48,24 @@ export interface LinkString {
   pointAt(t: number, out: THREE.Vector3): THREE.Vector3;
 }
 
-export function createLinkString(from: THREE.Color, to: THREE.Color, style: LinkStyle, weight = 1): LinkString {
-  const tower = style === "tower";
+export function createLinkString(from: THREE.Color, to: THREE.Color, look: LinkLook, weight = 1): LinkString {
   const geometry = new LineGeometry();
   const positions = new Float32Array((SEGMENTS + 1) * 3);
   const colors = new Float32Array((SEGMENTS + 1) * 3);
   const c = new THREE.Color();
-  // Tower strings turn golden toward their middle; network strings are drawn
-  // in a warm thread colour between the two memories' colours.
-  const thread = new THREE.Color(tower ? "#e2cf6a" : "#e8b8a8");
+  // Strings blend from one memory's colour to the other's, drifting toward
+  // the look's thread colour (most in the middle, for the tower).
+  const thread = new THREE.Color(look.thread);
   for (let k = 0; k <= SEGMENTS; k++) {
     const t = k / SEGMENTS;
-    c.copy(from).lerp(to, t).lerp(thread, tower ? 0.5 * Math.sin(Math.PI * t) : 0.35);
+    c.copy(from).lerp(to, t).lerp(thread, look.bellyMix ? look.threadMix * Math.sin(Math.PI * t) : look.threadMix);
     colors.set([c.r, c.g, c.b], k * 3);
   }
+  const activeTint = new THREE.Color(look.activeColor);
   geometry.setPositions(positions);
   geometry.setColors(colors);
 
-  const baseWidth = (tower ? 1.1 : 1.3) + Math.min(1, Math.max(0, weight - 1) * 0.25);
+  const baseWidth = look.width + Math.min(1, Math.max(0, weight - 1) * 0.25);
   const material = new LineMaterial({
     linewidth: baseWidth,
     vertexColors: true,
@@ -60,6 +73,7 @@ export function createLinkString(from: THREE.Color, to: THREE.Color, style: Link
     opacity: 0.6,
     depthWrite: false,
     worldUnits: false,
+    blending: look.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
   });
   material.fog = true;
   const line = new Line2(geometry, material);
@@ -71,7 +85,7 @@ export function createLinkString(from: THREE.Color, to: THREE.Color, style: Link
   const pulseGeometry = new THREE.BufferGeometry();
   const pulsePos = new Float32Array(3);
   pulseGeometry.setAttribute("position", new THREE.BufferAttribute(pulsePos, 3).setUsage(THREE.DynamicDrawUsage));
-  const pulseMaterial: DotMaterial = trackDots(createDotMaterial({ color: "#fff6ec", size: 7, opacity: 0 }));
+  const pulseMaterial: DotMaterial = trackDots(createDotMaterial({ color: look.activeColor, size: 7, opacity: 0, additive: look.additive }));
   const pulse = new THREE.Points(pulseGeometry, pulseMaterial);
   pulse.frustumCulled = false;
   pulse.raycast = () => undefined;
@@ -88,6 +102,9 @@ export function createLinkString(from: THREE.Color, to: THREE.Color, style: Link
   const p0 = new THREE.Vector3();
   const p1 = new THREE.Vector3();
   const p2 = new THREE.Vector3();
+  const side = new THREE.Vector3();
+  // Dendrites wander to one side by a stable, per-link amount.
+  const wander = ((look.seed % 1000) / 1000 - 0.5) * 2;
   const tmp = new THREE.Vector3();
   const tmp2 = new THREE.Vector3();
   const up = new THREE.Vector3(0, 1, 0);
@@ -136,8 +153,21 @@ export function createLinkString(from: THREE.Color, to: THREE.Color, style: Link
       p0.copy(start).addScaledVector(dir, Math.min(sourceR, len * 0.45));
       p2.copy(end).addScaledVector(dir, -Math.min(targetR, len * 0.45));
       p1.copy(p0).add(p2).multiplyScalar(0.5);
-      // Tower strings hang a little, like thread; network strings are taut.
-      if (tower) p1.y -= len * 0.12;
+      if (look.curve === "sag") {
+        // Hangs a little, like thread.
+        p1.y -= len * 0.12;
+      } else if (look.curve === "arc") {
+        // Bows outward, away from the map's centre, like a great-circle route.
+        side.copy(p1);
+        if (side.lengthSq() < 1) side.set(0, 1, 0);
+        p1.addScaledVector(side.normalize(), len * 0.22);
+      } else if (look.curve === "dendrite") {
+        // Wanders off the straight line, like a nerve fibre.
+        side.crossVectors(dir, up);
+        if (side.lengthSq() < 1e-4) side.set(1, 0, 0);
+        side.normalize().applyAxisAngle(dir, wander * Math.PI);
+        p1.addScaledVector(side, len * (0.12 + Math.abs(wander) * 0.12));
+      }
       const a = curve(0.3, tmp);
       const b = curve(0.7, new THREE.Vector3());
       hit.position.copy(a).add(b).multiplyScalar(0.5);
@@ -154,7 +184,7 @@ export function createLinkString(from: THREE.Color, to: THREE.Color, style: Link
       material.opacity += (Math.min(1, opacity + on) - material.opacity) * 0.15;
       material.linewidth = baseWidth * (1 + on * 2.4);
       // In use, the string glows warm gold and much brighter than the rest.
-      material.color.setRGB(1 + on * 2.2, 1 + on * 1.7, 1 + on * 0.7);
+      material.color.setRGB(1, 1, 1).lerp(activeTint, on * 0.85).multiplyScalar(1 + on * (look.additive ? 1.4 : 0.6));
       // The light runs from the first memory to the second, again and again.
       const u = pulseMaterial.uniforms.uOpacity;
       u.value += (active * 0.95 - u.value) * 0.2;

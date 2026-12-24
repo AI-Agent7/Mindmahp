@@ -76,7 +76,11 @@ export class LocalStore implements MindStore {
       };
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-      this.data = empty();
+      // The separate layout preview starts from sample memories, never real ones.
+      this.data =
+        process.env.MINDMAHP_SAMPLE === "1"
+          ? { ...empty(), ...((await import("./preview-sample.json")).default as unknown as Partial<Data>), settings: { ...DEFAULT_SETTINGS, botName: "Maverick" } }
+          : empty();
     }
     return this.data;
   }

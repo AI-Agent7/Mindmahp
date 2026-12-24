@@ -27,9 +27,14 @@ export interface Pipeline {
 export function setupPipeline(
   renderer: THREE.WebGLRenderer,
   composer: EffectComposer,
-  options: { bloom: null | { strength: number; radius: number; threshold: number }; exposure: number },
+  options: {
+    bloom: null | { strength: number; radius: number; threshold: number };
+    exposure: number;
+    /** Neutral keeps paper white (ACES greys it); for light looks. */
+    tone?: "aces" | "neutral";
+  },
 ): Pipeline {
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = options.tone === "neutral" ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = options.exposure;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
