@@ -53,7 +53,7 @@ export function createMindAgent({ settings, memoryContext, demo }: AgentOptions)
       // Gemini streams summaries of its own thinking; the app shows them live
       // as "how he got to the answer". Summaries are all Google gives out.
       ...(!demo && aiProvider() === "google"
-        ? { google: { thinkingConfig: { thinkingLevel: "low", includeThoughts: true } } }
+        ? { google: { thinkingConfig: { thinkingLevel: "medium", includeThoughts: true } } }
         : {}),
     },
   });
