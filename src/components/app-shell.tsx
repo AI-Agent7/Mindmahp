@@ -256,7 +256,7 @@ function Shell({
               mobileTab === "map"
                 ? "flex-1 md:flex-none"
                 : mobileTab === "both"
-                  ? "h-[50%] shrink-0 border-b md:h-auto md:border-b-0"
+                  ? "h-[52%] shrink-0 border-b md:h-auto md:border-b-0"
                   : "hidden md:block"
             } ${mapOpen ? (mapExpanded ? "md:w-[62%]" : "md:w-[42%]") : "md:hidden"} transition-[width] duration-300`}
           >

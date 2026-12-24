@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { CSS2DObject } from "three/examples/jsm/renderers/CSS2DRenderer.js";
-import { createFibreMaterial, getGlowTexture, getRingTexture, seeded, type NodeVisual } from "./visuals";
+import { createDotMaterial, createHairMaterial, trackDots } from "./materials";
+import { TOWER_COLORS, memoryColor } from "./memory";
+import { seeded } from "./visuals";
 
 /**
  * The "tower" view: memories hang in layers inside a glass box, most important
@@ -9,150 +11,13 @@ import { createFibreMaterial, getGlowTexture, getRingTexture, seeded, type NodeV
  */
 
 /** Importance 1 (bottom) … 5 (top) → its layer colour. */
-export const LAYER_COLORS = ["#d8cf7a", "#ece3c6", "#f1d2b0", "#e58a6a", "#dd4a3c"] as const;
-export const layerColor = (importance: number) =>
-  new THREE.Color(LAYER_COLORS[THREE.MathUtils.clamp(Math.round(importance), 1, 5) - 1]);
+export const LAYER_COLORS = TOWER_COLORS;
+export const layerColor = (importance: number) => memoryColor("tower", importance);
 
 /** Vertical distance between importance layers, in world units. */
 export const layerSpacing = (count: number) => 44 + 6 * Math.sqrt(Math.max(1, count));
 /** Layers sit at ±0.35 and ±0.7 of the box's half-height. */
 export const HALF_HEIGHT_PER_SPACING = 1 / 0.35;
-
-export interface TowerNodeVisual extends NodeVisual {
-  /** Rim-lit glass ball inside the wireframe. */
-  fillMaterial: THREE.ShaderMaterial;
-}
-
-/** Glassy rim light: bright at the edge, clear in the middle, like a lens. */
-function createRimMaterial(color: THREE.Color) {
-  return new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: color }, uOpacity: { value: 0.55 } },
-    vertexShader: /* glsl */ `
-      varying vec3 vNormal;
-      varying vec3 vView;
-      void main() {
-        vec4 mv = modelViewMatrix * vec4(position, 1.0);
-        vNormal = normalize(normalMatrix * normal);
-        vView = normalize(-mv.xyz);
-        gl_Position = projectionMatrix * mv;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uColor;
-      uniform float uOpacity;
-      varying vec3 vNormal;
-      varying vec3 vView;
-      void main() {
-        float rim = pow(1.0 - abs(dot(vNormal, vView)), 2.2);
-        gl_FragColor = vec4(uColor * (0.35 + rim * 1.1), (0.06 + rim * 0.6) * uOpacity);
-      }
-    `,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-}
-
-export function createTowerNode(
-  id: string,
-  radius: number,
-  importance: number,
-  pinned: boolean,
-  light: boolean,
-): TowerNodeVisual {
-  const rand = seeded(id);
-  // Pale layers are toned down so they read as cream, not white glare.
-  const color = layerColor(importance).multiplyScalar(importance <= 3 ? 0.78 : 1);
-  const group = new THREE.Group();
-
-  // Faint glow, so bloom lifts it a little without turning it neon.
-  const core = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: getGlowTexture(),
-      color: color.clone().multiplyScalar(0.8),
-      transparent: true,
-      opacity: 0.35,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  core.scale.setScalar(radius * 2.2);
-  group.add(core);
-
-  const hot = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: getGlowTexture(),
-      color: 0xfff6e8,
-      transparent: true,
-      opacity: 0.5,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    }),
-  );
-  hot.scale.setScalar(radius * 0.4);
-  group.add(hot);
-
-  // A softly filled ball for volume, wrapped in a fine wireframe.
-  const fillMaterial = createRimMaterial(color);
-  const fill = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 24), fillMaterial);
-  group.add(fill);
-
-  const shellMaterial = new THREE.LineBasicMaterial({
-    color,
-    transparent: true,
-    opacity: 0.6,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-  const shell = new THREE.LineSegments(
-    new THREE.WireframeGeometry(new THREE.SphereGeometry(radius, light ? 10 : 14, light ? 7 : 10)),
-    shellMaterial,
-  );
-  group.add(shell);
-  shell.rotation.set(rand() * Math.PI, rand() * Math.PI, 0);
-
-  // Shell rotation and opacity are animated by the canvas; nothing hangs
-  // below a memory, so every line on screen is a real link.
-  const spikeMaterial = createFibreMaterial(0, 0);
-  const spikes = new THREE.LineSegments(new THREE.BufferGeometry(), spikeMaterial);
-  spikes.visible = false;
-  group.add(spikes);
-
-  const hit = new THREE.Mesh(
-    new THREE.SphereGeometry(Math.max(radius * 1.8, 8), 10, 8),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }),
-  );
-  group.add(hit);
-
-  const ring = new THREE.Sprite(
-    new THREE.SpriteMaterial({ map: getRingTexture(false), color: 0xfff1dc, transparent: true, opacity: 0, depthWrite: false }),
-  );
-  ring.scale.setScalar(radius * 3.4);
-  group.add(ring);
-
-  let pin: THREE.Sprite | null = null;
-  if (pinned) {
-    pin = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: getRingTexture(true), color: 0xfff1dc, transparent: true, opacity: 0.55, depthWrite: false }),
-    );
-    pin.scale.setScalar(radius * 2.7);
-    group.add(pin);
-  }
-
-  return {
-    group,
-    core,
-    hot,
-    shell,
-    shellMaterial,
-    spikes,
-    spikeMaterial,
-    fillMaterial,
-    ring,
-    pin,
-    radius,
-  };
-}
 
 // ---------------------------------------------------------------------------
 // Ambient: glass box, mesh layers, street-map floor. Structure, never data.
@@ -168,13 +33,7 @@ export interface TowerAmbient {
 }
 
 const LINE = (color: THREE.ColorRepresentation, opacity: number, additive = true) =>
-  new THREE.LineBasicMaterial({
-    color,
-    transparent: true,
-    opacity,
-    depthWrite: false,
-    blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-  });
+  createHairMaterial(color, opacity, additive);
 
 function segments(points: number[], material: THREE.LineBasicMaterial) {
   const g = new THREE.BufferGeometry();
@@ -199,11 +58,11 @@ function streetMap(rand: () => number) {
   const rot = (u: number, v: number) => [u * ca - v * sa, u * sa + v * ca] as const;
   // Two families of streets, slightly irregular, broken into blocks.
   for (const dir of [0, 1]) {
-    for (let k = -2.0; k <= 2.0; k += 0.07 + rand() * 0.09) {
+    for (let k = -2.0; k <= 2.0; k += 0.045 + rand() * 0.06) {
       const wobble = (rand() - 0.5) * 0.05;
       let u = -2.0;
       while (u < 2.0) {
-        const len = 0.08 + rand() * 0.25;
+        const len = 0.05 + rand() * 0.2;
         if (rand() > 0.12) {
           const [ax, az] = dir ? rot(k, u) : rot(u, k);
           const [bx, bz] = dir ? rot(k + wobble, u + len) : rot(u + len, k + wobble);
@@ -259,45 +118,55 @@ export function createTowerAmbient(light: boolean): TowerAmbient {
   const group = new THREE.Group();
   const rand = seeded("tower");
 
-  // Glass box edges.
+  // Glass box edges, with a measuring ruler down one corner.
   const box = new THREE.LineSegments(
     new THREE.EdgesGeometry(new THREE.BoxGeometry(2, 2, 2)),
-    LINE(0xe9ecf5, 0.32, false),
+    LINE(0xe9ecf5, 0.42, false),
   );
   group.add(box);
+  const ruler: number[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const y = -1 + i / 20;
+    const len = i % 5 === 0 ? 0.06 : 0.025;
+    ruler.push(1, y, 1, 1 + len, y, 1);
+  }
+  group.add(segments(ruler, LINE(0xe9ecf5, 0.35, false)));
 
-  // Mesh layers at each importance level, brightest at top and bottom.
-  const cells = light ? 18 : 28;
+  // Mesh slabs at each importance level, brightest at top and bottom: two
+  // fine sheets close together, so each layer has a little thickness.
+  const cells = light ? 30 : 44;
   for (const [i, y] of [-0.7, -0.35, 0, 0.35, 0.7].entries()) {
-    const opacity = i === 0 || i === 4 ? 0.05 : 0.03;
+    const opacity = i === 0 || i === 4 ? 0.075 : 0.05;
     group.add(segments(meshLayer(y, rand, cells), LINE(0xc4c8d6, opacity)));
+    group.add(segments(meshLayer(y - 0.035, rand, Math.round(cells / 2)), LINE(0xc4c8d6, opacity * 0.6)));
   }
 
   // Street-map floor and its river.
   const { streets, river } = streetMap(rand);
-  group.add(segments(streets, LINE(0xc9ccd6, light ? 0.2 : 0.17)));
-  group.add(segments(river, LINE(0x7d9bd0, 0.45)));
+  group.add(segments(streets, LINE(0xc9ccd6, light ? 0.3 : 0.26)));
+  group.add(segments(river, LINE(0x7d9bd0, 0.6)));
 
-  // Fine dust in the box.
-  const dustCount = light ? 220 : 480;
+  // Fine dust in the box: round motes of different sizes and brightness.
+  const dustCount = light ? 700 : 1400;
   const dust = new Float32Array(dustCount * 3);
-  for (let i = 0; i < dustCount; i++) dust.set([rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1], i * 3);
+  const dustSize = new Float32Array(dustCount);
+  const dustAlpha = new Float32Array(dustCount);
+  for (let i = 0; i < dustCount; i++) {
+    dust.set([rand() * 2 - 1, rand() * 2 - 1, rand() * 2 - 1], i * 3);
+    dustSize[i] = 0.6 + Math.pow(rand(), 3) * 1.8;
+    dustAlpha[i] = 0.25 + rand() * 0.75;
+  }
   const dustGeometry = new THREE.BufferGeometry();
   dustGeometry.setAttribute("position", new THREE.BufferAttribute(dust, 3));
-  group.add(
-    new THREE.Points(
-      dustGeometry,
-      new THREE.PointsMaterial({
-        color: 0xe8dcc0,
-        size: 1,
-        sizeAttenuation: false,
-        transparent: true,
-        opacity: 0.25,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      }),
-    ),
+  dustGeometry.setAttribute("size", new THREE.BufferAttribute(dustSize, 1));
+  dustGeometry.setAttribute("alpha", new THREE.BufferAttribute(dustAlpha, 1));
+  const motes = new THREE.Points(
+    dustGeometry,
+    trackDots(createDotMaterial({ color: 0xe8dcc0, size: 1.15, opacity: 0.42 })),
   );
+  motes.frustumCulled = false;
+  motes.raycast = () => undefined;
+  group.add(motes);
 
   // Small annotations on the box edge, like the reference's margin notes.
   const ticks = ["Faint", "Passing", "Noted", "Strong", "Core"];
