@@ -220,29 +220,50 @@ function tuft(node: NodeInfo, radius: number, look: Look): MemoryVisual {
   const rand = seeded(`${node.id}:tuft`);
   const group = new THREE.Group();
   const light = new THREE.Vector3(...(look.light ?? [-0.8, 0.45, 0.4])).normalize();
-  const thread = new THREE.Color(look.thread);
+  // Roots pick up a little of the memory's own colour, so each tuft is its own.
+  const thread = new THREE.Color(look.thread).lerp(color, 0.12);
   const bg = new THREE.Color(look.background);
-  const count = 70 + Math.round(node.importance * 18);
-  const positions = new Float32Array(count * 6);
-  const colors = new Float32Array(count * 6);
+  // Each fibre is a gently curved thread in a few pieces, lit on the side
+  // facing the key light and tapering into the background at its tip, so a
+  // tuft reads like a rendered bundle of threads rather than straight spokes.
+  const count = 120 + Math.round(node.importance * 26);
+  const SEG = 5;
+  const positions = new Float32Array(count * SEG * 6);
+  const colors = new Float32Array(count * SEG * 6);
   const dir = new THREE.Vector3();
-  const bend = new THREE.Vector3();
+  const curl = new THREE.Vector3();
+  const root = new THREE.Vector3();
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const ca = new THREE.Color();
+  const cb = new THREE.Color();
   // Most fibres lean one way, like threads drawn to a point.
   const lean = new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();
-  const c = new THREE.Color();
+  const point = (t: number, len: number, out: THREE.Vector3) =>
+    out.copy(root).addScaledVector(dir, len * t).addScaledVector(curl, len * 0.16 * t * t);
+  let o = 0;
   for (let i = 0; i < count; i++) {
     dir.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();
     dir.lerp(lean, rand() * 0.55).normalize();
-    const len = radius * (1.6 + Math.pow(rand(), 2.2) * 6.5);
-    bend.copy(dir).multiplyScalar(radius * 0.25 * rand());
+    // A few long strays reach well past the rest.
+    const stray = rand() < 0.14;
+    const len = radius * (stray ? 6 + rand() * 5 : 1.4 + Math.pow(rand(), 2) * 5.6);
+    curl.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).cross(dir).normalize();
+    root.copy(dir).multiplyScalar(radius * 0.3 * rand());
     const facing = dir.dot(light) * 0.5 + 0.5;
-    const shade = 0.16 + 1.15 * Math.pow(facing, 1.8);
-    c.copy(thread).multiplyScalar(shade);
-    positions.set([bend.x, bend.y, bend.z, dir.x * len, dir.y * len, dir.z * len], i * 6);
-    colors.set([c.r, c.g, c.b], i * 6);
-    // The tip melts into the background: a sharp, tapered point.
-    c.lerp(bg, 0.92);
-    colors.set([c.r, c.g, c.b], i * 6 + 3);
+    // Lit side bright, shadow side deep; strays stay fainter.
+    const shade = (0.14 + 1.2 * Math.pow(facing, 1.7)) * (stray ? 0.7 : 1) * (0.8 + rand() * 0.4);
+    for (let k = 0; k < SEG; k++) {
+      const t0 = k / SEG;
+      const t1 = (k + 1) / SEG;
+      point(t0, len, a);
+      point(t1, len, b);
+      ca.copy(thread).multiplyScalar(shade).lerp(bg, Math.pow(t0, 1.4) * 0.95);
+      cb.copy(thread).multiplyScalar(shade).lerp(bg, Math.pow(t1, 1.4) * 0.95);
+      positions.set([a.x, a.y, a.z, b.x, b.y, b.z], o);
+      colors.set([ca.r, ca.g, ca.b, cb.r, cb.g, cb.b], o);
+      o += 6;
+    }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -251,6 +272,9 @@ function tuft(node: NodeInfo, radius: number, look: Look): MemoryVisual {
   const fibres = new THREE.LineSegments(geometry, fibreMaterial);
   fibres.raycast = () => undefined;
   group.add(fibres);
+  // A soft coloured glow at the heart, so the memory itself reads first.
+  const heart = glowSprite(color, radius * 3.4, 0.4);
+  group.add(heart.sprite);
   // The memory's own patch of blue speckle at the heart of the tuft.
   const tex = canvasTexture(256, (ctx, n) => {
     const h = n / 2;
@@ -274,7 +298,8 @@ function tuft(node: NodeInfo, radius: number, look: Look): MemoryVisual {
   group.add(shadow.sprite);
   return simple(group, radius, node, look, [
     { material, base: 0.95, color },
-    { material: fibreMaterial, base: 0.9, color: new THREE.Color(0xffffff) },
+    { material: fibreMaterial, base: 0.95, color: new THREE.Color(0xffffff) },
+    { material: heart.material, base: 0.4, color },
     { material: shadow.material, base: 0.35 },
   ]);
 }
@@ -326,12 +351,26 @@ function riser(node: NodeInfo, radius: number, look: Look): MemoryVisual {
   const foot = new THREE.Mesh(new THREE.RingGeometry(radius * 0.5, radius * 0.75, 20), footMaterial);
   foot.rotation.x = -Math.PI / 2;
   foot.name = "foot";
+  // A pool of its light on the street below, like a lamp on a map.
+  const poolMaterial = new THREE.MeshBasicMaterial({
+    map: getGlowTexture(),
+    color,
+    transparent: true,
+    opacity: 0.32,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const pool = new THREE.Mesh(new THREE.PlaneGeometry(radius * 9, radius * 9), poolMaterial);
+  pool.raycast = () => undefined;
+  foot.add(pool);
   group.add(foot);
   return simple(group, radius, node, look, [
     { material: coreMaterial, base: 1, color: coreMaterial.color.clone() },
     { material: glow.material, base: 0.45, color },
     { material: stemMaterial, base: 0.55, color },
     { material: footMaterial, base: 0.6 },
+    { material: poolMaterial, base: 0.32, color },
   ]);
 }
 

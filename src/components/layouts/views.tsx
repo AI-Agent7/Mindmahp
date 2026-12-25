@@ -4,7 +4,7 @@ import { useState } from "react";
 import { MapPanel } from "../map-panel";
 import { MoodBadge } from "../mood-badge";
 import { ThoughtsPanel } from "../thoughts-panel";
-import { ChatsButton, HeaderTools, ThoughtLine, ThoughtsSheet, useReadouts, type Slots } from "./parts";
+import { ChatsButton, HeaderTools, ThoughtCard, ThoughtsSheet, useReadouts, type Slots } from "./parts";
 
 /**
  * The app's layout: his mind on a framed screen above the chat, so it grows
@@ -60,12 +60,10 @@ export function MissionLayout({ slots }: { slots: Slots }) {
             </span>
           </div>
         </div>
-        {/* Phone: readouts and the ticker under the screen, then the comms. */}
-        <div className={`shrink-0 space-y-2 px-2 pb-2 md:hidden ${mapFull ? "hidden" : ""}`}>
-          {!slots.keyboardOpen && <div className="grid grid-cols-3 gap-2">{tiles}</div>}
-          <div className="hud-frame rounded-lg px-2.5 py-2 font-mono text-[11px] text-cyan-50/90">
-            <ThoughtLine onOpen={() => setThoughts(true)} />
-          </div>
+        {/* Phone: his newest thought, readable while you chat, then the chat.
+            (Memories and links are on the screen; his feeling is by his name.) */}
+        <div className={`shrink-0 px-2 pb-2 md:hidden ${mapFull ? "hidden" : ""}`}>
+          <ThoughtCard onOpen={() => setThoughts(true)} lines={slots.keyboardOpen ? 2 : 3} />
         </div>
         <main className={`min-h-0 flex-1 border-t border-cyan-400/10 md:block md:border-l md:border-t-0 ${mapFull ? "hidden" : ""}`}>
           {slots.chat}

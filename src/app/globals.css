@@ -242,6 +242,19 @@ body {
 .hud-frame::before { top: -1px; left: -1px; border-top: 1px solid; border-left: 1px solid; }
 .hud-frame::after { bottom: -1px; right: -1px; border-bottom: 1px solid; border-right: 1px solid; }
 
+/* His newest thought under the map: a lit glass card, brighter while he thinks. */
+.thought-card {
+  background: linear-gradient(180deg, rgb(139 124 255 / 0.13), rgb(139 124 255 / 0.05));
+  border: 1px solid rgb(167 155 255 / 0.28);
+  box-shadow: 0 6px 24px -12px rgb(139 124 255 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+.thought-card.is-live {
+  background: linear-gradient(180deg, rgb(34 211 238 / 0.14), rgb(34 211 238 / 0.04));
+  border-color: rgb(103 232 249 / 0.4);
+  box-shadow: 0 6px 28px -10px rgb(34 211 238 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.07);
+}
+.thought-card:active { transform: scale(0.99); }
+
 /* Drawers stay dark whatever is behind them. */
 .theme-dark { color-scheme: dark; }
 
