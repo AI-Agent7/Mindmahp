@@ -275,7 +275,8 @@ function tuft(node: NodeInfo, radius: number, look: Look): MemoryVisual {
   const rand = seeded(`${node.id}:tuft`);
   const group = new THREE.Group();
   const light = new THREE.Vector3(...(look.light ?? [-0.8, 0.45, 0.4])).normalize();
-  const thread = new THREE.Color(look.thread);
+  // Roots pick up a little of the memory's own colour, so each tuft is its own.
+  const thread = new THREE.Color(look.thread).lerp(color, 0.12);
   const bg = new THREE.Color(look.background);
   // Many fine, soft threads that pile up into a white volume where they
   // cross (like the reference), each a gently curved line that is lit on
