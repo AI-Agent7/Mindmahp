@@ -248,9 +248,10 @@ export function createLinkString(from: THREE.Color, to: THREE.Color, look: LinkL
       }
       const on = Math.max(active, selected ? 0.6 : 0);
       material.opacity += (Math.min(1, opacity + on) - material.opacity) * 0.15;
-      material.linewidth = baseWidth * (1 + on * 2.4);
-      // In use, the string glows warm gold and much brighter than the rest.
-      material.color.setRGB(1, 1, 1).lerp(activeTint, on * 0.85).multiplyScalar(1 + on * (look.additive ? 1.4 : 0.6));
+      // In use: a little thicker and warm gold, bright enough to stand out
+      // but never a blown-out beam.
+      material.linewidth = baseWidth * (1 + on * 0.7);
+      material.color.setRGB(1, 1, 1).lerp(activeTint, on * 0.85).multiplyScalar(1 + on * (look.additive ? 0.45 : 0.3));
       // The light runs from the first memory to the second, again and again.
       const u = pulseMaterial.uniforms.uOpacity;
       u.value += (active * 0.95 - u.value) * 0.2;

@@ -30,6 +30,8 @@ export interface LayoutContext {
   depth(id: string): number;
   /** Portrait screen. */
   portrait: boolean;
+  /** Topic of a memory (topics layout): its index, the number of topics, and its share of all memories. */
+  topic?(id: string): { index: number; count: number; share: number };
 }
 
 type ForceSetter = (name: string, force: unknown) => void;
@@ -253,6 +255,58 @@ export function applyLayout<N extends LayoutNode>(
           const k = Math.sqrt(1 - u * u);
           return v.set(Math.cos(a) * k * r, u * r * 1.2, Math.sin(a) * k * r);
         }, 0.25),
+      );
+      return [];
+    }
+    case "topics": {
+      // One form: each topic is a region of its surface (a cap sized by
+      // how many memories it holds), its memories the peaks there.
+      const R = 55 + Math.sqrt(n) * 13;
+      charge?.strength(-22);
+      link?.distance(30);
+      link?.strength(0.02);
+      const golden = Math.PI * (3 - Math.sqrt(5));
+      const dirs = new Map<number, THREE.Vector3>();
+      const dirOf = (index: number, count: number) => {
+        const key = index * 10000 + count;
+        let d = dirs.get(key);
+        if (!d) {
+          const y = count <= 1 ? 0.3 : 1 - ((index + 0.5) / count) * 2;
+          const rr = Math.sqrt(Math.max(0, 1 - y * y));
+          const a = index * golden + 0.6;
+          d = new THREE.Vector3(Math.cos(a) * rr, y, Math.sin(a) * rr).normalize();
+          dirs.set(key, d);
+        }
+        return d;
+      };
+      const up = new THREE.Vector3(0, 1, 0);
+      const side = new THREE.Vector3();
+      const fwd = new THREE.Vector3();
+      set(
+        "shape",
+        toward<N>((node) => {
+          const t = ctx.topic?.(node.id) ?? { index: 0, count: 1, share: 1 };
+          const dir = dirOf(t.index, t.count);
+          const rand = seeded(`${node.id}:topic`);
+          // Cap angle whose area matches the topic's share of the sphere.
+          const cap = Math.acos(THREE.MathUtils.clamp(1 - 2 * Math.min(1, t.share * 1.15), -1, 1)) * 0.85;
+          const ang = cap * Math.sqrt(rand());
+          const spin = rand() * Math.PI * 2;
+          side.crossVectors(Math.abs(dir.y) > 0.95 ? new THREE.Vector3(1, 0, 0) : up, dir).normalize();
+          fwd.crossVectors(dir, side);
+          // The memories that matter and connect most stand out as the peaks.
+          const prom = THREE.MathUtils.clamp((node.r - 3.5) / 8, 0, 1);
+          const r = R * (0.7 + 0.42 * prom + rand() * 0.12);
+          v.copy(dir)
+            .multiplyScalar(Math.cos(ang))
+            .addScaledVector(side, Math.sin(ang) * Math.cos(spin))
+            .addScaledVector(fwd, Math.sin(ang) * Math.sin(spin))
+            .normalize()
+            .multiplyScalar(r);
+          // A little taller than wide, to fill a portrait screen.
+          v.y *= ctx.portrait ? 1.15 : 0.95;
+          return v;
+        }, 0.22),
       );
       return [];
     }

@@ -433,6 +433,9 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
       group.add(dots(light ? 500 : 1000, shell(140, 700), { color: 0x60a5fa, size: 1, opacity: 0.3, seed: "smoke" }));
       break;
     }
+    case "field":
+      // The fibre field is the whole picture: only the backdrop around it.
+      break;
     case "studio":
     default: {
       group.add(dots(light ? 260 : 520, shell(120, 540, 0.8), { color: 0xe9ddd2, size: 1.4, opacity: 0.3, seed: "studio", additive }));

@@ -2,17 +2,18 @@ import { isLookId, type LookId } from "../mind3d/looks";
 
 /**
  * The app's layout: the mind map above the chat, so it can be watched growing
- * live, with Samuel's two chosen 3D maps to switch between (12-24).
+ * live, with Samuel's chosen 3D maps to switch between (Mass and Street 12-24,
+ * the coloured thought map 12-25).
  */
 export type LayoutId = "mission";
 
 export interface LayoutOption {
   id: LayoutId;
   name: string;
-  looks: readonly [LookId, LookId];
+  looks: readonly LookId[];
 }
 
-export const LAYOUTS: readonly LayoutOption[] = [{ id: "mission", name: "Live mind", looks: ["mass", "street"] }];
+export const LAYOUTS: readonly LayoutOption[] = [{ id: "mission", name: "Live mind", looks: ["mass", "thought", "street"] }];
 
 export const layoutById = (id: LayoutId) => LAYOUTS.find((l) => l.id === id) ?? LAYOUTS[0];
 
@@ -59,11 +60,12 @@ const lookStores = new Map<LayoutId, ReturnType<typeof createStore<LookId>>>();
 export function lookStore(layout: LayoutId) {
   let store = lookStores.get(layout);
   if (!store) {
-    const [first, second] = layoutById(layout).looks;
+    const looks = layoutById(layout).looks;
+    const first = looks[0];
     store = createStore<LookId>(
       () => {
         const saved = read(LOOK_KEY(layout));
-        return isLookId(saved) && (saved === first || saved === second) ? saved : first;
+        return isLookId(saved) && looks.includes(saved) ? saved : first;
       },
       (v) => write(LOOK_KEY(layout), v),
     );
@@ -88,4 +90,5 @@ export const LOOK_SHORT: Record<LookId, string> = {
   mass: "Mass",
   chaos: "Chaos",
   radial: "Ink",
+  thought: "Topics",
 };
