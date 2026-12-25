@@ -9,7 +9,7 @@ import { describeTool, NodeChip } from "./message";
 import { useMind } from "./mind-provider";
 import { useThoughts, type ReplyTrace } from "./thoughts-provider";
 
-function ago(iso: string | number, now: number) {
+export function ago(iso: string | number, now: number) {
   const ms = now - (typeof iso === "number" ? iso : new Date(iso).getTime());
   const m = Math.round(ms / 60_000);
   if (m < 1) return "just now";
@@ -19,7 +19,7 @@ function ago(iso: string | number, now: number) {
   return new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-function useNow(ms = 30_000) {
+export function useNow(ms = 30_000) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), ms);
@@ -121,7 +121,7 @@ function StepRow({ step }: { step: Step }) {
         {step.state === "running" ? <Loader2 className="size-2.5 animate-spin" /> : <Check className="size-2.5" />}
       </span>
       <p className="flex items-center gap-1.5 text-[12px] font-medium text-ink-100">
-        <span className="text-ink-400">{step.icon}</span>
+        <span className="text-ink-300">{step.icon}</span>
         {step.title}
       </p>
       {step.body && (
@@ -150,9 +150,9 @@ function ReplyCard({ trace, now }: { trace: ReplyTrace; now: number }) {
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-glow-cyan/90">
           {trace.streaming ? "Working out the answer" : "How I got to my last answer"}
         </h3>
-        <span className="shrink-0 text-[10px] text-ink-500">{trace.streaming ? "live" : ago(trace.startedAt, now)}</span>
+        <span className="shrink-0 text-[10px] text-ink-400">{trace.streaming ? "live" : ago(trace.startedAt, now)}</span>
       </header>
-      {trace.question && <p className="mb-2 line-clamp-2 text-[12px] italic text-ink-400">“{trace.question}”</p>}
+      {trace.question && <p className="mb-2 line-clamp-2 text-[12px] italic text-ink-300">“{trace.question}”</p>}
       <ol className="space-y-2.5">
         {steps.map((s) => (
           <StepRow key={s.key} step={s} />
@@ -170,7 +170,7 @@ function MuseCard({ text, ids, streaming, at, now }: { text: string; ids: string
         <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-glow-violet">
           {streaming ? "Thinking to himself" : "Latest thought"}
         </h3>
-        <span className="shrink-0 text-[10px] text-ink-500">{streaming ? "live" : ago(at, now)}</span>
+        <span className="shrink-0 text-[10px] text-ink-400">{streaming ? "live" : ago(at, now)}</span>
       </header>
       <p className="text-[13px] leading-relaxed text-ink-100">
         {text || (streaming ? "" : "…")}
@@ -185,7 +185,7 @@ function JournalEntry({ t, now }: { t: Thought; now: number }) {
   return (
     <li className="border-l border-white/10 pl-3">
       <p className="text-[12.5px] leading-relaxed text-ink-200">{t.text}</p>
-      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-ink-500">
+      <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-300">
         {t.trigger === "scheduled" && <Moon className="size-3" />}
         {t.trigger === "scheduled" ? "while you were away · " : ""}
         {t.kind === "self" ? "about himself · " : t.kind === "thread" ? "picking up an earlier thought · " : ""}
@@ -211,8 +211,10 @@ export function useTicker() {
     return { live: true, text: last?.body ? last.body : last?.title ?? "Reading your message" };
   }
   if (muse?.streaming) return { live: true, text: muse.text || "…" };
-  const latest = muse?.text || journal[0]?.text;
-  return { live: false, text: latest ?? "Nothing on my mind yet. Give me a minute of quiet." };
+  if (muse?.text) return { live: false, text: muse.text, at: muse.startedAt as string | number };
+  const last = journal[0];
+  if (last) return { live: false, text: last.text, at: last.createdAt as string | number, feeling: last.feeling };
+  return { live: false, text: "Nothing on my mind yet. Give me a minute of quiet." };
 }
 
 export function ThoughtsPanel({
@@ -255,7 +257,7 @@ export function ThoughtsPanel({
         {live && <span className="absolute inset-0 animate-ping rounded-full bg-glow-cyan/25" aria-hidden />}
       </span>
       <h2 className="text-sm font-semibold text-white">Thoughts</h2>
-      <span className={`truncate text-[11px] ${live ? "text-glow-cyan" : "text-ink-500"}`}>{status}</span>
+      <span className={`truncate text-[11px] ${live ? "text-glow-cyan" : "text-ink-400"}`}>{status}</span>
       <div className="ml-auto flex items-center gap-0.5">
         <button
           type="button"
@@ -265,7 +267,7 @@ export function ThoughtsPanel({
           }}
           aria-label={paused ? "Let him think on his own" : "Pause his own thinking"}
           title={paused ? "Let him think on his own" : "Pause his own thinking"}
-          className="grid size-7 place-items-center rounded-md text-ink-400 hover:bg-white/5 hover:text-white"
+          className="grid size-7 place-items-center rounded-md text-ink-300 hover:bg-white/5 hover:text-white"
         >
           {paused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
         </button>
@@ -274,7 +276,7 @@ export function ThoughtsPanel({
           onClick={onToggle}
           aria-label={expanded ? "Shrink thoughts" : "Open thoughts"}
           aria-expanded={expanded}
-          className="grid size-7 place-items-center rounded-md text-ink-400 hover:bg-white/5 hover:text-white"
+          className="grid size-7 place-items-center rounded-md text-ink-300 hover:bg-white/5 hover:text-white"
         >
           {/* The phone strip opens downward; the desktop section opens upward. */}
           {(compact ? expanded : !expanded) ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
@@ -290,7 +292,7 @@ export function ThoughtsPanel({
         <button type="button" onClick={onToggle} className="block px-3 pb-2 text-left" aria-label="Open thoughts">
           <p
             ref={tickerRef}
-            className={`line-clamp-2 text-[12.5px] leading-snug ${live ? "text-ink-100" : "italic text-ink-400"}`}
+            className={`line-clamp-2 text-[12.5px] leading-snug ${live ? "text-ink-100" : "italic text-ink-300"}`}
           >
             {ticker.text}
             {live && <Caret />}
@@ -318,7 +320,7 @@ export function ThoughtsPanel({
           {reply && !showReply && <ReplyCard trace={reply} now={now} />}
           {pastThoughts.length > 0 ? (
             <div>
-              <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-500">Journal</h3>
+              <h3 className="mb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400">Journal</h3>
               <ul className="space-y-3">
                 {pastThoughts.slice(0, 30).map((t) => (
                   <JournalEntry key={t.id} t={t} now={now} />
@@ -328,7 +330,7 @@ export function ThoughtsPanel({
           ) : (
             !muse &&
             !reply && (
-              <p className="text-[12px] leading-relaxed text-ink-400">
+              <p className="text-[12px] leading-relaxed text-ink-300">
                 When you stop chatting for a minute, he thinks to himself about what he remembers, and you can watch it here word
                 by word. While you chat, this shows how he works out each answer.
               </p>
@@ -343,7 +345,7 @@ export function ThoughtsPanel({
               Think about something now
             </button>
           )}
-          <p className="pt-1 text-[10px] leading-relaxed text-ink-500">
+          <p className="pt-1 text-[10px] leading-relaxed text-ink-400">
             Thoughts are musings, not memories: they never change his mindmap. The thinking steps are Gemini&apos;s own summary
             of its reasoning; Google doesn&apos;t share every raw thought.
           </p>

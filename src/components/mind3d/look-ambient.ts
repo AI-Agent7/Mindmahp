@@ -434,6 +434,7 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
   }
 
   let extent = 100;
+  let sized = false;
   let floorY = -100;
   const buildGrid = () => {
     if (!grid) return;
@@ -478,38 +479,89 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
   const buildStreets = () => {
     if (!structure) return;
     clear(structure);
-    // A street map: a jittered grid with a few long avenues cutting across.
-    const size = Math.max(120, extent * 1.5);
+    // A street map drawn once into a texture: side streets, main roads,
+    // a few long avenues cutting across, a river and some parks, fading out
+    // toward the edge. A textured ground reads far better on a phone than
+    // hairline lines, and stays sharp at an angle (mipmaps + anisotropy).
+    const size = Math.max(140, extent * 1.7);
     const rand = seeded("streets");
-    const pts: number[] = [];
+    const N = 2048;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = N;
+    const ctx = canvas.getContext("2d")!;
+    const px = N / (size * 2);
+    const at = (v: number) => (v + size) * px;
+    // Parks and a river under the streets.
+    ctx.fillStyle = "rgba(120, 150, 110, 0.10)";
+    for (let k = 0; k < 7; k++) {
+      const x = at((rand() - 0.5) * size * 1.4);
+      const y = at((rand() - 0.5) * size * 1.4);
+      ctx.fillRect(x, y, (14 + rand() * 30) * px, (14 + rand() * 24) * px);
+    }
+    ctx.strokeStyle = "rgba(90, 130, 190, 0.22)";
+    ctx.lineWidth = 9 * px;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(0, at(size * 0.35));
+    ctx.bezierCurveTo(N * 0.3, at(-size * 0.2), N * 0.65, at(size * 0.6), N, at(-size * 0.1));
+    ctx.stroke();
     const step = 14;
+    const road = (x0: number, y0: number, x1: number, y1: number) => {
+      ctx.beginPath();
+      ctx.moveTo(at(x0), at(y0));
+      ctx.lineTo(at(x1), at(y1));
+      ctx.stroke();
+    };
+    // Side streets: a jittered grid with some blocks merged.
+    ctx.lineCap = "butt";
     for (let v = -size; v <= size; v += step) {
+      const major = Math.round(v / step) % 4 === 0;
+      ctx.strokeStyle = major ? "rgba(225, 225, 235, 0.46)" : "rgba(200, 200, 215, 0.24)";
+      ctx.lineWidth = (major ? 1.1 : 0.55) * px;
       let x0 = -size;
       while (x0 < size) {
         const x1 = Math.min(size, x0 + step * (1 + Math.floor(rand() * 3)));
         const j = (rand() - 0.5) * 3;
-        if (rand() > 0.12) pts.push(x0, 0, v + j, x1, 0, v + j);
-        if (rand() > 0.12) pts.push(v + j, 0, x0, v + j, 0, x1);
+        if (major || rand() > 0.12) road(x0, v + j, x1, v + j);
+        if (major || rand() > 0.12) road(v + j, x0, v + j, x1);
         x0 = x1;
       }
     }
+    // Long avenues, warm like street lights.
+    ctx.strokeStyle = "rgba(255, 196, 120, 0.42)";
+    ctx.lineWidth = 1.6 * px;
     for (let k = 0; k < 6; k++) {
       const a = rand() * Math.PI;
       const o = (rand() - 0.5) * size;
-      const dx = Math.cos(a) * size * 1.4;
-      const dz = Math.sin(a) * size * 1.4;
-      pts.push(o - dx, 0, -dz, o + dx, 0, dz);
+      const dx = Math.cos(a) * size * 1.5;
+      const dz = Math.sin(a) * size * 1.5;
+      road(o - dx, -dz, o + dx, dz);
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
-    const map = new THREE.LineSegments(geo, lineMat("#a1a1aa", 0.28));
-    map.position.y = floorY;
-    map.raycast = () => undefined;
-    structure.add(map);
+    // Fade to nothing at the edge.
+    ctx.globalCompositeOperation = "destination-in";
+    const fade = ctx.createRadialGradient(N / 2, N / 2, N * 0.12, N / 2, N / 2, N / 2);
+    fade.addColorStop(0, "rgba(0,0,0,1)");
+    fade.addColorStop(0.6, "rgba(0,0,0,0.75)");
+    fade.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, N, N);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    disposables.push(texture);
+    const ground = new THREE.Mesh(
+      keep(new THREE.PlaneGeometry(size * 2, size * 2)),
+      keep(new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide })),
+    );
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.y = floorY;
+    ground.renderOrder = -2;
+    ground.raycast = () => undefined;
+    structure.add(ground);
     const top = -floorY - 25;
-    tick("OLDEST", new THREE.Vector3(size * 0.9, floorY + 25, 0));
-    tick("NEWEST", new THREE.Vector3(size * 0.9, top, 0));
-    tick("MIDDLE", new THREE.Vector3(size * 0.9, (floorY + 25 + top) / 2, 0));
+    tick("OLDEST", new THREE.Vector3(extent * 0.9, floorY + 25, 0));
+    tick("NEWEST", new THREE.Vector3(extent * 0.9, top, 0));
+    tick("MIDDLE", new THREE.Vector3(extent * 0.9, (floorY + 25 + top) / 2, 0));
   };
   void lastRadii;
 
@@ -537,7 +589,10 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
       if (silhouette) silhouette.quaternion.copy(camera.quaternion).multiply(flatToScreen);
     },
     setExtent(radius, floor) {
-      if (Math.abs(radius - extent) < 4 && Math.abs(floor - floorY) < 4) return;
+      // (Always build the first time: a map that happens to match the
+      // starting guess would otherwise never get its floor.)
+      if (sized && Math.abs(radius - extent) < 4 && Math.abs(floor - floorY) < 4) return;
+      sized = true;
       extent = radius;
       floorY = floor;
       const shellObj = group.getObjectByName("holo-shell");
@@ -547,7 +602,11 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
     },
     setRings(radii) {
       lastRadii = radii;
-      buildStructure(radii);
+      // The street map shares the structure group, and is sized by
+      // setExtent; rebuilding the structure must not wipe it.
+      if (look.ambient === "streets") {
+        if (sized) buildStreets();
+      } else buildStructure(radii);
       if (!rings) return;
       for (const child of [...rings.children]) {
         rings.remove(child);

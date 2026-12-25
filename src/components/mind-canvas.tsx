@@ -929,7 +929,9 @@ export default function MindCanvas({
           THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2) * (look.nodeScale ?? 1) * (look.node === "heat" ? 1.9 : 0.6);
         let radius = look.layout === "core" && look.ambient === "ring" ? coreRadius(fullCountRef.current) * 2.75 : 20;
         for (const n of pts) {
-          const d = center.distanceTo(new THREE.Vector3(n.x, n.y, n.z)) + n.r * 1.6 * drawn;
+          // Thread tufts reach well past the memory itself; keep most of them in frame.
+          const reach = look.node === "tuft" ? 4 : 1.6;
+          const d = center.distanceTo(new THREE.Vector3(n.x, n.y, n.z)) + n.r * reach * drawn;
           if (d > radius) radius = d;
         }
         const camera = g.camera() as THREE.PerspectiveCamera;
