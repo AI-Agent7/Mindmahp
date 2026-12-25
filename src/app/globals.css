@@ -92,6 +92,14 @@ body {
 .prose-mind th { background: rgb(255 255 255 / 0.04); }
 .prose-mind hr { border-color: rgb(255 255 255 / 0.08); }
 
+/* iPhone Safari zooms the whole page into any text box under 16px and
+   leaves it zoomed (the right edge cut off), so boxes are 16px on phones. */
+@media (pointer: coarse) {
+  input, textarea, select { font-size: max(16px, 1em) !important; }
+}
+/* Nothing (a long label, a wide code block) may widen the page sideways. */
+html, body { overflow-x: clip; }
+
 /* 3D mindmap labels: small caps, wide tracking, like an annotated plate. */
 .mind-label {
   pointer-events: none;

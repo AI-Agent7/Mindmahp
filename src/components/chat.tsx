@@ -267,7 +267,7 @@ export function Chat({
             rows={1}
             placeholder={`Message ${botName}…`}
             aria-label="Message"
-            className="max-h-[220px] min-h-[2.25rem] flex-1 resize-none bg-transparent py-2 text-[0.95rem] leading-relaxed text-white placeholder:text-ink-400 focus:outline-none"
+            className="max-h-[220px] min-h-[2.25rem] flex-1 resize-none bg-transparent py-2 text-base leading-relaxed text-white placeholder:text-ink-400 md:text-[0.95rem] focus:outline-none"
           />
           {busy ? (
             <button

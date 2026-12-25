@@ -1,4 +1,5 @@
-import { createAgentUIStreamResponse, generateId, type UIMessage } from "ai";
+import { consumeStream, createAgentUIStreamResponse, generateId, type UIMessage } from "ai";
+import { after } from "next/server";
 import { z } from "zod";
 import { createMindAgent, type MessageMetadata, type MindUIMessage } from "@/lib/ai/agent";
 import { errorResponse, readJson } from "@/lib/http";
@@ -48,11 +49,17 @@ export async function POST(req: Request) {
 
     const agent = createMindAgent({ settings, memoryContext: memory.text, demo, mood });
     const firstUser = messages.find((m) => m.role === "user");
+    // Save the new message straight away, so it survives even if the phone's
+    // page dies before the reply finishes.
+    await store
+      .saveConversation(id, titleFrom(textOf(firstUser)), messages as MindUIMessage[])
+      .catch((err) => console.error("[mindmahp] early save failed", err));
 
     return createAgentUIStreamResponse({
       agent,
       uiMessages: messages,
-      abortSignal: req.signal,
+      // No abort on disconnect: if the page goes away mid-reply, the reply
+      // still finishes on the server and is saved (see consumeSseStream).
       generateMessageId: generateId,
       messageMetadata: ({ part }): MessageMetadata | undefined => {
         if (part.type === "start") {
@@ -76,6 +83,16 @@ export async function POST(req: Request) {
           await store.saveConversation(id, titleFrom(textOf(firstUser)), finalMessages as MindUIMessage[]);
         } catch (err) {
           console.error("[mindmahp] failed to save conversation", err);
+        }
+      },
+      // Read the stream to the end even when nobody is listening any more,
+      // and keep the function alive until then, so onEnd always saves.
+      consumeSseStream: ({ stream }) => {
+        const done = consumeStream({ stream });
+        try {
+          after(done);
+        } catch {
+          // Outside a request (tests): the read still runs, just unawaited.
         }
       },
       // Tool errors are already safe, human-readable messages: keep them.

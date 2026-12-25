@@ -49,7 +49,13 @@ const LensShader = {
  */
 
 /** Highest pixel density worth drawing at. iPhones are 3x. */
-export const maxPixelRatio = () => Math.min(3, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1);
+// Phones cap at 2x: at 3x the multisampled half-float buffers alone run to
+// ~100 MB for a full-screen map, which iPhone Safari can kill the page over.
+export const maxPixelRatio = () => {
+  if (typeof window === "undefined") return 1;
+  const touch = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+  return Math.min(touch ? 2 : 3, window.devicePixelRatio || 1);
+};
 
 export interface Pipeline {
   bloom: UnrealBloomPass | null;

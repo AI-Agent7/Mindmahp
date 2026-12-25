@@ -69,7 +69,42 @@ describe("withFallback", () => {
       throw new Error("429 RESOURCE_EXHAUSTED");
     });
     const fallback = fakeModel("b", async () => "from b");
-    await expect(withFallback(primary, fallback).doStream(options)).resolves.toBe("from b");
+    await expect(withFallback(primary, fallback, 1).doStream(options)).resolves.toBe("from b");
+  });
+
+  it("falls back when the primary's stream fails before any output", async () => {
+    const busy = { type: "UNAVAILABLE", statusCode: 503, message: "This model is currently experiencing high demand." };
+    const erroring = () =>
+      Promise.resolve({
+        stream: new ReadableStream({
+          start(c) {
+            c.enqueue({ type: "stream-start", warnings: [] });
+            c.enqueue({ type: "error", error: busy });
+            c.close();
+          },
+        }),
+      });
+    const primary = fakeModel("a", erroring);
+    const fallback = fakeModel("b", async () => ({
+      stream: new ReadableStream({
+        start(c) {
+          c.enqueue({ type: "stream-start", warnings: [] });
+          c.enqueue({ type: "text-delta", id: "1", delta: "hi" });
+          c.enqueue({ type: "finish" });
+          c.close();
+        },
+      }),
+    }));
+    const result = (await withFallback(primary, fallback, 1).doStream(options)) as unknown as { stream: ReadableStream<{ type: string }> };
+    const types: string[] = [];
+    const reader = result.stream.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      types.push(value.type);
+    }
+    expect(primary.doStream).toHaveBeenCalledTimes(2);
+    expect(types).toEqual(["stream-start", "text-delta", "finish"]);
   });
 
   it("reports the primary's error when both fail", async () => {
@@ -79,7 +114,7 @@ describe("withFallback", () => {
     const fallback = fakeModel("b", async () => {
       throw new Error("fallback missing");
     });
-    await expect(withFallback(primary, fallback).doGenerate(options)).rejects.toThrow("primary quota");
+    await expect(withFallback(primary, fallback, 1).doGenerate(options)).rejects.toThrow("primary quota");
   });
 });
 

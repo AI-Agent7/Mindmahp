@@ -52,31 +52,85 @@ export function effectiveModelId(settingsModel: string, provider = aiProvider())
   return settingsModel;
 }
 
+type StreamResult = Awaited<ReturnType<LanguageModelV4["doStream"]>>;
+type StreamPart = StreamResult extends { stream: ReadableStream<infer P> } ? P : never;
+
+/** Parts that mean the model has really started answering. */
+const STARTED = new Set(["text-delta", "reasoning-delta", "tool-call", "tool-input-delta", "finish"]);
+
 /**
- * Tries `primary`, and if the request is refused before any output (rate
- * limit, quota, model unavailable) tries `fallback` once. With free tiers each
- * model has its own quota, so this roughly doubles the free daily allowance.
- * If the fallback fails too, the primary's error is the one reported.
+ * Gemini often reports "high demand" (503) or a rate limit inside the stream,
+ * after the request itself succeeded. Read ahead until the model actually
+ * starts answering; an error before that counts as a refusal, so the caller
+ * can try again elsewhere. Nothing reaches the user until then.
  */
-export function withFallback(primary: LanguageModelV4, fallback: LanguageModelV4): LanguageModelV4 {
-  const run = async <T>(call: (model: LanguageModelV4) => PromiseLike<T>): Promise<T> => {
-    try {
-      return await call(primary);
-    } catch (primaryError) {
+async function startedStream(model: LanguageModelV4, options: Parameters<LanguageModelV4["doStream"]>[0]) {
+  const result = await model.doStream(options);
+  if (!result || typeof result !== "object" || !("stream" in result)) return result;
+  const reader = result.stream.getReader();
+  const ahead: StreamPart[] = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value.type === "error") {
+      reader.cancel().catch(() => undefined);
+      throw value.error;
+    }
+    ahead.push(value);
+    if (STARTED.has(value.type)) break;
+  }
+  const stream = new ReadableStream<StreamPart>({
+    start(controller) {
+      for (const part of ahead) controller.enqueue(part);
+    },
+    async pull(controller) {
+      const { done, value } = await reader.read();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+  return { ...result, stream };
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Tries `primary`, then (if it was refused before any output: busy, rate
+ * limit, quota, unavailable) `primary` once more after a short pause, then
+ * `fallback`. With free tiers each model has its own quota, so this roughly
+ * doubles the free daily allowance and rides out short "high demand" spikes.
+ * If everything fails, the primary's error is the one reported.
+ */
+export function withFallback(primary: LanguageModelV4, fallback: LanguageModelV4, retryDelayMs = 900): LanguageModelV4 {
+  const run = async <T>(call: (model: LanguageModelV4) => PromiseLike<T>, signal?: AbortSignal): Promise<T> => {
+    let first: unknown;
+    const attempts: [LanguageModelV4, number][] = [
+      [primary, 0],
+      [primary, retryDelayMs],
+      [fallback, 0],
+    ];
+    for (const [model, wait] of attempts) {
+      if (signal?.aborted) break;
+      if (wait) await pause(wait);
       try {
-        return await call(fallback);
-      } catch {
-        throw primaryError;
+        return await call(model);
+      } catch (err) {
+        first ??= err;
+        if (signal?.aborted) break;
       }
     }
+    throw first;
   };
   return {
     specificationVersion: primary.specificationVersion,
     provider: primary.provider,
     modelId: primary.modelId,
     supportedUrls: primary.supportedUrls,
-    doGenerate: (options) => run((model) => model.doGenerate(options)),
-    doStream: (options) => run((model) => model.doStream(options)),
+    doGenerate: (options) => run((model) => model.doGenerate(options), options.abortSignal),
+    doStream: (options) => run((model) => startedStream(model, options), options.abortSignal) as ReturnType<LanguageModelV4["doStream"]>,
   };
 }
 
@@ -135,6 +189,9 @@ export function friendlyModelError(err: unknown, provider = aiProvider()): strin
     }
     if (/not found|404|not supported/i.test(text)) {
       return "That Gemini model isn't available to your key. Pick another model in Settings.";
+    }
+    if (/503|UNAVAILABLE|high demand|overloaded/i.test(text)) {
+      return "Google's free Gemini models are all busy right now (I tried twice, then the backup model). Send it again in a minute.";
     }
     return "Gemini ran into a problem. Please try again.";
   }

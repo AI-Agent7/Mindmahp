@@ -483,14 +483,8 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
     grid.position.y = floorY;
   };
 
-  const buildStreets = () => {
-    if (!structure) return;
-    clear(structure);
-    // A street map drawn once into a texture: side streets, main roads,
-    // a few long avenues cutting across, a river and some parks, fading out
-    // toward the edge. A textured ground reads far better on a phone than
-    // hairline lines, and stays sharp at an angle (mipmaps + anisotropy).
-    const size = Math.max(140, extent * 1.7);
+  const makeStreetGround = (size: number) => {
+    streetBase = size;
     const rand = seeded("streets");
     const N = 2048;
     const canvas = document.createElement("canvas");
@@ -561,10 +555,23 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
       keep(new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide })),
     );
     ground.rotation.x = -Math.PI / 2;
-    ground.position.y = floorY;
     ground.renderOrder = -2;
     ground.raycast = () => undefined;
-    structure.add(ground);
+    group.add(ground);
+    return ground;
+  };
+  // The street map is drawn into one texture once; later resizes only
+  // rescale the ground. (Rebuilding a 2048px texture on every relayout
+  // leaked GPU memory while the map grew, and crashed iPhone Safari.)
+  let streetGround: THREE.Mesh | null = null;
+  let streetBase = 1;
+  const buildStreets = () => {
+    if (!structure) return;
+    clear(structure);
+    const size = Math.max(140, extent * 1.7);
+    if (!streetGround) streetGround = makeStreetGround(size);
+    streetGround.scale.setScalar(size / streetBase);
+    streetGround.position.y = floorY;
     const top = -floorY - 25;
     tick("OLDEST", new THREE.Vector3(extent * 0.9, floorY + 25, 0));
     tick("NEWEST", new THREE.Vector3(extent * 0.9, top, 0));
