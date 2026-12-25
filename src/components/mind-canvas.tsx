@@ -14,7 +14,7 @@ import { HALF_HEIGHT_PER_SPACING, createTowerAmbient, layerSpacing, type TowerAm
 import { memoryColor, type MemoryVisual } from "./mind3d/memory";
 import { createNetworkAmbient, type NetworkAmbient } from "./mind3d/network";
 import { LOOKS, lookColor, type LookId } from "./mind3d/looks";
-import { createLookMemory } from "./mind3d/look-memory";
+import { createLookMemory, massLight } from "./mind3d/look-memory";
 import { createLookAmbient, type LookAmbient } from "./mind3d/look-ambient";
 import { applyLayout, coreRadius } from "./mind3d/layouts";
 import { maxPixelRatio, setupPipeline, type Pipeline } from "./mind3d/pipeline";
@@ -538,7 +538,8 @@ export default function MindCanvas({
         const d = camPos.length();
         const r = extent.current;
         scene.fog.near = Math.max(1, d - r * 0.4);
-        scene.fog.far = d + r * (tower ? 2.4 : look.ambient === "paper" ? 4 : 2.8);
+        // The thread mass recedes harder, for front-to-back depth.
+        scene.fog.far = d + r * (tower ? 2.4 : look.ambient === "paper" ? 4 : look.node === "tuft" ? 1.3 : 2.8);
       }
 
       const nowMs = performance.now();
@@ -594,7 +595,8 @@ export default function MindCanvas({
         const showLabel = !dimmed;
         void count;
         // Fade labels with distance so the far side stays calm.
-        const depth = THREE.MathUtils.clamp(1.35 - dist / (extent.current * 4.5), 0.45, 1);
+        // (Tags with a backing stay readable over a busy floor, so they fade less.)
+        const depth = THREE.MathUtils.clamp(1.35 - dist / (extent.current * 4.5), look.labels === "tag" ? 0.9 : 0.45, 1);
         const emphasis = isSel || entry.id === fid || active > 0;
         const opacity = showLabel && (emphasis || !entry.crowded) && grow > 0.6 ? (emphasis ? 1 : depth) : 0;
         const st = entry.label.style;
@@ -903,8 +905,17 @@ export default function MindCanvas({
     }
     extent.current = Math.max(60, max);
     floorY.current = floor - 18;
+    if (look.node === "tuft" && data.nodes.length) {
+      // The thread mass is lit as one form around its own centre.
+      const c = massLight.uMassCenter.value.set(0, 0, 0);
+      for (const n of data.nodes) c.add(new THREE.Vector3(n.x ?? 0, n.y ?? 0, n.z ?? 0));
+      c.divideScalar(data.nodes.length);
+      let reach = 30;
+      for (const n of data.nodes) reach = Math.max(reach, Math.hypot((n.x ?? 0) - c.x, (n.y ?? 0) - c.y, (n.z ?? 0) - c.z) + n.r * 4);
+      massLight.uMassRadius.value = reach;
+    }
     lookAmbient.current?.setExtent(extent.current, floor - 18);
-  }, [data.nodes, tower, spacing]);
+  }, [data.nodes, tower, spacing, look.node]);
 
   // ---- Camera --------------------------------------------------------------
   const nodesForFit = useRef(data.nodes);

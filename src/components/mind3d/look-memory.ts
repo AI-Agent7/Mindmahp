@@ -215,19 +215,73 @@ function speckle(node: NodeInfo, radius: number, look: Look): MemoryVisual {
  * light (bright on one side, deep shadow on the other) and fade out at the
  * tips, so they read as tapered threads rather than lines.
  */
+/**
+ * One light for the whole thread mass: every fibre and speck is lit by
+ * where it sits in the mass (bright on the key-light side, deep shadow on
+ * the far side), so the mass reads as one solid, rendered form instead of
+ * separate flat bursts. The canvas keeps the centre and size up to date.
+ */
+export const massLight = {
+  uMassCenter: { value: new THREE.Vector3() },
+  uMassRadius: { value: 100 },
+  uMassLight: { value: new THREE.Vector3(-0.8, 0.45, 0.4).normalize() },
+};
+
+function massShade<M extends THREE.Material>(material: M): M {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, massLight);
+    const sprite = !shader.vertexShader.includes("#include <project_vertex>");
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vMassPos;")
+      .replace(
+        sprite ? "#include <uv_vertex>" : "#include <project_vertex>",
+        sprite
+          ? "#include <uv_vertex>\n  vMassPos = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;"
+          : "#include <project_vertex>\n  vMassPos = (modelMatrix * vec4(transformed, 1.0)).xyz;",
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nvarying vec3 vMassPos;\nuniform vec3 uMassCenter;\nuniform float uMassRadius;\nuniform vec3 uMassLight;",
+      )
+      .replace(
+        sprite ? "#include <map_fragment>" : "#include <color_fragment>",
+        `${sprite ? "#include <map_fragment>" : "#include <color_fragment>"}
+  vec3 massRel = (vMassPos - uMassCenter) / max(uMassRadius, 1.0);
+  float massSide = clamp(dot(massRel, uMassLight), -1.0, 1.0);
+  diffuseColor.rgb *= clamp(0.55 + 0.95 * massSide, 0.1, 1.45);`,
+      );
+  };
+  material.customProgramCacheKey = () => "mass-shade-v2";
+  return material;
+}
+
+let roundDot: THREE.Texture | null = null;
+/** A small soft round dot, so specks read as grains rather than squares. */
+function getRoundDot() {
+  roundDot ??= canvasTexture(32, (ctx, n) => {
+    const g = ctx.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.55, "rgba(255,255,255,0.9)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, n, n);
+  });
+  return roundDot;
+}
+
 function tuft(node: NodeInfo, radius: number, look: Look): MemoryVisual {
   const color = new THREE.Color(lookColor(look, node.importance));
   const rand = seeded(`${node.id}:tuft`);
   const group = new THREE.Group();
   const light = new THREE.Vector3(...(look.light ?? [-0.8, 0.45, 0.4])).normalize();
-  // Roots pick up a little of the memory's own colour, so each tuft is its own.
-  const thread = new THREE.Color(look.thread).lerp(color, 0.12);
+  const thread = new THREE.Color(look.thread);
   const bg = new THREE.Color(look.background);
-  // Each fibre is a gently curved thread in a few pieces, lit on the side
-  // facing the key light and tapering into the background at its tip, so a
-  // tuft reads like a rendered bundle of threads rather than straight spokes.
-  const count = 120 + Math.round(node.importance * 26);
-  const SEG = 5;
+  // Many fine, soft threads that pile up into a white volume where they
+  // cross (like the reference), each a gently curved line that is lit on
+  // the side facing the light and melts into the background at its tip.
+  const count = 260 + Math.round(node.importance * 50);
+  const SEG = 4;
   const positions = new Float32Array(count * SEG * 6);
   const colors = new Float32Array(count * SEG * 6);
   const dir = new THREE.Vector3();
@@ -246,20 +300,19 @@ function tuft(node: NodeInfo, radius: number, look: Look): MemoryVisual {
     dir.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize();
     dir.lerp(lean, rand() * 0.55).normalize();
     // A few long strays reach well past the rest.
-    const stray = rand() < 0.14;
-    const len = radius * (stray ? 6 + rand() * 5 : 1.4 + Math.pow(rand(), 2) * 5.6);
+    const stray = rand() < 0.12;
+    const len = radius * (stray ? 6 + rand() * 5 : 1.4 + Math.pow(rand(), 1.8) * 6);
     curl.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).cross(dir).normalize();
     root.copy(dir).multiplyScalar(radius * 0.3 * rand());
     const facing = dir.dot(light) * 0.5 + 0.5;
-    // Lit side bright, shadow side deep; strays stay fainter.
-    const shade = (0.14 + 1.2 * Math.pow(facing, 1.7)) * (stray ? 0.7 : 1) * (0.8 + rand() * 0.4);
+    const shade = (0.25 + 1.05 * Math.pow(facing, 1.5)) * (stray ? 0.75 : 1) * (0.8 + rand() * 0.4);
     for (let k = 0; k < SEG; k++) {
       const t0 = k / SEG;
       const t1 = (k + 1) / SEG;
       point(t0, len, a);
       point(t1, len, b);
-      ca.copy(thread).multiplyScalar(shade).lerp(bg, Math.pow(t0, 1.4) * 0.95);
-      cb.copy(thread).multiplyScalar(shade).lerp(bg, Math.pow(t1, 1.4) * 0.95);
+      ca.copy(thread).multiplyScalar(shade).lerp(bg, Math.pow(t0, 1.3) * 0.95);
+      cb.copy(thread).multiplyScalar(shade).lerp(bg, Math.pow(t1, 1.3) * 0.95);
       positions.set([a.x, a.y, a.z, b.x, b.y, b.z], o);
       colors.set([ca.r, ca.g, ca.b, cb.r, cb.g, cb.b], o);
       o += 6;
@@ -268,39 +321,64 @@ function tuft(node: NodeInfo, radius: number, look: Look): MemoryVisual {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-  const fibreMaterial = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false });
+  const fibreMaterial = massShade(new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
   const fibres = new THREE.LineSegments(geometry, fibreMaterial);
   fibres.raycast = () => undefined;
   group.add(fibres);
-  // A soft coloured glow at the heart, so the memory itself reads first.
-  const heart = glowSprite(color, radius * 3.4, 0.4);
+  // The soft body where countless threads overlap: a pale haze, bright on
+  // the lit side of the mass and a deep shadow on the far side.
+  const hazeMaterial = massShade(
+    new THREE.SpriteMaterial({ map: getGlowTexture(), color: "#d4d7de", transparent: true, opacity: 0.38, depthWrite: false }),
+  );
+  const haze = new THREE.Sprite(hazeMaterial);
+  haze.scale.setScalar(radius * 11);
+  haze.renderOrder = -1;
+  haze.raycast = () => undefined;
+  group.add(haze);
+
+  // The memory itself: a 3D cloud of blue specks in a lumpy blob around its
+  // heart, lit and shadowed with the rest of the mass, so every memory is a
+  // clear patch of colour wherever it sits.
+  const specks = 520 + node.importance * 90;
+  const sp = new Float32Array(specks * 3);
+  const sc = new Float32Array(specks * 3);
+  const lumps = Array.from({ length: 3 }, () =>
+    new THREE.Vector3(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(radius * 1.6),
+  );
+  const v = new THREE.Vector3();
+  const c = new THREE.Color();
+  const deep = color.clone().multiplyScalar(0.45);
+  const bright = color.clone().lerp(new THREE.Color("#ffffff"), 0.35).multiplyScalar(1.25);
+  for (let i = 0; i < specks; i++) {
+    const lump = lumps[i % lumps.length];
+    v.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).normalize().multiplyScalar(radius * 1.6 * Math.pow(rand(), 0.6));
+    if (i % 4 !== 0) v.add(lump).multiplyScalar(0.8);
+    sp.set([v.x, v.y, v.z], i * 3);
+    c.copy(deep).lerp(bright, rand());
+    sc.set([c.r, c.g, c.b], i * 3);
+  }
+  const speckGeometry = new THREE.BufferGeometry();
+  speckGeometry.setAttribute("position", new THREE.BufferAttribute(sp, 3));
+  speckGeometry.setAttribute("color", new THREE.BufferAttribute(sc, 3));
+  const speckMaterial = massShade(
+    new THREE.PointsMaterial({ map: getRoundDot(), size: 3, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false }),
+  );
+  const cloud = new THREE.Points(speckGeometry, speckMaterial);
+  cloud.raycast = () => undefined;
+  group.add(cloud);
+  // A soft coloured glow at the heart, so the memory reads first.
+  const heart = glowSprite(color, radius * 4.2, 0.5);
   group.add(heart.sprite);
-  // The memory's own patch of blue speckle at the heart of the tuft.
-  const tex = canvasTexture(256, (ctx, n) => {
-    const h = n / 2;
-    for (let i = 0; i < 1600; i++) {
-      const a = rand() * Math.PI * 2;
-      const r = Math.pow(rand(), 0.9) * h * (0.7 + 0.3 * Math.sin(a * 3 + rand()));
-      ctx.fillStyle = `rgba(255,255,255,${0.25 + rand() * 0.75})`;
-      const d = 0.8 + rand() * 1.6;
-      ctx.fillRect(h + Math.cos(a) * r, h + Math.sin(a) * r, d, d);
-    }
-  });
-  const material = new THREE.SpriteMaterial({ map: tex, color, transparent: true, depthWrite: false });
-  const patch = new THREE.Sprite(material);
-  patch.scale.setScalar(radius * 4.2);
-  patch.material.rotation = rand() * Math.PI;
-  patch.raycast = () => undefined;
-  group.add(patch);
   // A soft dark halo behind it, so it sits in its own shadow.
-  const shadow = glowSprite(0x000000, radius * 7, 0.35, false);
+  const shadow = glowSprite(0x000000, radius * 8, 0.4, false);
   shadow.sprite.renderOrder = -1;
   group.add(shadow.sprite);
   return simple(group, radius, node, look, [
-    { material, base: 0.95, color },
-    { material: fibreMaterial, base: 0.95, color: new THREE.Color(0xffffff) },
-    { material: heart.material, base: 0.4, color },
-    { material: shadow.material, base: 0.35 },
+    { material: speckMaterial, base: 1, color: new THREE.Color(0xffffff) },
+    { material: fibreMaterial, base: 0.85, color: new THREE.Color(0xffffff) },
+    { material: hazeMaterial, base: 0.38, color: new THREE.Color("#d4d7de") },
+    { material: heart.material, base: 0.5, color },
+    { material: shadow.material, base: 0.4 },
   ]);
 }
 
