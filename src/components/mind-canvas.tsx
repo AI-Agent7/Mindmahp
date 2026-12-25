@@ -330,6 +330,14 @@ export default function MindCanvas({
     });
     pipeline.current = pipe;
     setDotPixelRatio(renderer.getPixelRatio());
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).has("gpu")) {
+      // ?gpu: lets a test read live GPU resource counts (leak checks).
+      (window as unknown as { __mindGpu?: () => unknown }).__mindGpu = () => ({
+        ...renderer.info.memory,
+        programs: renderer.info.programs?.length ?? 0,
+        canvas: [renderer.domElement.width, renderer.domElement.height],
+      });
+    }
     // A narrower lens: spheres near the edges stay round instead of
     // stretching, as they do with a wide-angle view on a tall phone screen.
     const cam = g.camera() as THREE.PerspectiveCamera;

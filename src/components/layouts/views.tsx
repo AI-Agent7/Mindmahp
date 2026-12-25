@@ -28,7 +28,7 @@ export function MissionLayout({ slots }: { slots: Slots }) {
     </>
   );
   return (
-    <div className="theme-mission flex h-dvh flex-col pb-[env(safe-area-inset-bottom)]">
+    <div className="theme-mission flex h-dvh flex-col pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-cyan-400/15 px-2.5">
         <ChatsButton slots={slots} />
         <MoodBadge botName={slots.botName} />
