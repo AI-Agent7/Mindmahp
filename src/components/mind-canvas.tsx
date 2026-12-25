@@ -19,6 +19,8 @@ import { createLookAmbient, type LookAmbient } from "./mind3d/look-ambient";
 import { applyLayout, coreRadius } from "./mind3d/layouts";
 import { maxPixelRatio, setupPipeline, type Pipeline } from "./mind3d/pipeline";
 import { setDotPixelRatio } from "./mind3d/materials";
+import { createFibreField, FIELD_MAX_EDGES, FIELD_MAX_NODES, type FibreField } from "./mind3d/fibre-field";
+import { findTopics, topicColor } from "./mind3d/topics";
 
 export type MapView = LookId;
 
@@ -67,6 +69,9 @@ type GLink = LinkObject<NodeData, LinkData>;
 type Graph = ForceGraphMethods<GNode, GLink>;
 
 export const BACKGROUND = "#020306";
+
+/** Never drawn: link lines on the field maps exist only to be tapped. */
+const pickLineMaterial = new THREE.LineBasicMaterial({ visible: false });
 
 const linkEnd = (end: GLink["source"]) => (typeof end === "object" ? end?.id : end) as string | undefined;
 
@@ -198,6 +203,7 @@ export default function MindCanvas({
   const look = LOOKS[view] ?? LOOKS.tower;
   const tower = look.layout === "tower";
   const classic = look.id === "tower" || look.id === "globe";
+  const fieldStyle = look.field;
   const { graph: fullGraph, selectedId, select, highlights, focusRequest } = useMind();
   const graph = useMemo(
     () =>
@@ -238,16 +244,46 @@ export default function MindCanvas({
   const lookAmbient = useRef<LookAmbient | null>(null);
   const towerAmbient = useRef<TowerAmbient | null>(null);
   const pipeline = useRef<Pipeline | null>(null);
+  const field = useRef<FibreField | null>(null);
+  /** The field's order of memories and connections (index = slot in its textures). */
+  const fieldIndex = useRef<{ nodes: GNode[]; edges: { id: string; a: string; b: string }[] }>({ nodes: [], edges: [] });
   /** Roughly how far the map reaches from its centre, for fog and detail. */
   const extent = useRef(150);
   /** Where the ground is, for maps that stand on one. */
   const floorY = useRef(-100);
   const didFit = useRef(false);
+  const fittedExtent = useRef(0);
+  const lastAutoFit = useRef(0);
+  const fitRef = useRef<((ms?: number) => void) | null>(null);
   /** When the person last moved the camera themselves. */
   const lastTouch = useRef(0);
 
   const data = useMemo(() => cache.reconcile(graph), [cache, graph]);
   const signature = useMemo(() => visualSignature(graph), [graph]);
+  // Topics come from the whole map, so playback keeps each memory's colour and place.
+  const topics = useMemo(() => (fieldStyle ? findTopics(fullGraph.nodes, fullGraph.edges) : null), [fieldStyle, fullGraph]);
+  const topicsRef = useRef(topics);
+  useEffect(() => {
+    topicsRef.current = topics;
+  }, [topics]);
+  // On the field maps only the memories that matter most carry a name, so
+  // a big mind stays readable (and light: no thousands of labels).
+  const labelled = useMemo(() => {
+    if (!fieldStyle) return null;
+    const degree = new Map<string, number>();
+    for (const e of graph.edges) {
+      degree.set(e.sourceId, (degree.get(e.sourceId) ?? 0) + 1);
+      degree.set(e.targetId, (degree.get(e.targetId) ?? 0) + 1);
+    }
+    const rank = (n: MindNode) => (n.pinned ? 4 : 0) + n.importance + Math.min(degree.get(n.id) ?? 0, 10) * 0.5;
+    const top = [...graph.nodes].sort((a, b) => rank(b) - rank(a) || b.createdAt.localeCompare(a.createdAt));
+    return new Set(top.slice(0, light ? 18 : 36).map((n) => n.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fieldStyle, graph]);
+  const labelledRef = useRef(labelled);
+  useEffect(() => {
+    labelledRef.current = labelled;
+  }, [labelled]);
 
   const neighbors = useMemo(() => {
     const map = new Map<string, Set<string>>();
@@ -336,6 +372,7 @@ export default function MindCanvas({
         ...renderer.info.memory,
         programs: renderer.info.programs?.length ?? 0,
         canvas: [renderer.domElement.width, renderer.domElement.height],
+        field: field.current ? { ...field.current.bounds(), cam: g.camera().position.toArray(), extent: extent.current, fitted: fittedExtent.current } : null,
       });
     }
     // A narrower lens: spheres near the edges stay round instead of
@@ -358,6 +395,9 @@ export default function MindCanvas({
     networkAmbient.current = namb;
     towerAmbient.current = tamb;
     lookAmbient.current = lamb;
+    const fld = look.field ? createFibreField(look.field, light, look.activeColor) : null;
+    if (fld) scene.add(fld.group);
+    field.current = fld;
 
     const controls = g.controls() as OrbitControls;
     controls.enableDamping = true;
@@ -367,7 +407,8 @@ export default function MindCanvas({
     controls.autoRotate = true;
     controls.autoRotateSpeed = tower ? 0.32 : look.layout === "disc" || look.layout === "orbits" ? 0.25 : 0.4;
     controls.minDistance = 12;
-    controls.maxDistance = 1600;
+    // Far enough to frame a mind of thousands of memories on a tall screen.
+    controls.maxDistance = 30000;
     let resume: ReturnType<typeof setTimeout> | undefined;
     const onStart = () => {
       lastTouch.current = performance.now();
@@ -398,6 +439,8 @@ export default function MindCanvas({
       pipeline.current = null;
       namb?.dispose();
       lamb?.dispose();
+      fld?.dispose();
+      field.current = null;
       lookAmbient.current = null;
       scene.fog = null;
       scene.remove(ambientGroup);
@@ -418,7 +461,9 @@ export default function MindCanvas({
   const depths = useMemo(() => (look.layout === "tree" || look.layout === "radial" ? depthsFrom(fullGraph) : null), [fullGraph, look.layout]);
   const layoutKey = depths
     ? [...depths.values()].join(",")
-    : look.layout === "orbits" || look.layout === "helix" || look.layout === "street" || look.layout === "spikes"
+    : topics
+      ? `${fullGraph.nodes.length}:${[...topics.topic.values()].join(",")}`
+      : look.layout === "orbits" || look.layout === "helix" || look.layout === "street" || look.layout === "spikes"
       ? fullGraph.nodes.length
       : 0;
   const depthRef = useRef(depths);
@@ -465,6 +510,12 @@ export default function MindCanvas({
         order: (id) => cache.order(id),
         depth: (id) => depthRef.current?.get(id) ?? 0,
         portrait: aspect < 0.9,
+        topic: (id) => {
+          const tp = topicsRef.current;
+          const index = tp?.topic.get(id) ?? 0;
+          const total = Math.max(1, fullCountRef.current);
+          return { index, count: tp?.count ?? 1, share: (tp?.sizes[index] ?? total) / total };
+        },
       },
       charge,
       linkForce,
@@ -478,6 +529,36 @@ export default function MindCanvas({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tower, spacing, aspect, look.layout, layoutKey]);
+
+  // The field is rebuilt (in place, same buffers) whenever the graph changes.
+  useEffect(() => {
+    const fld = field.current;
+    if (!fld) return;
+    const ordered = [...data.nodes].sort((a, b) => cache.order(a.id) - cache.order(b.id)).slice(0, FIELD_MAX_NODES);
+    const slot = new Map(ordered.map((n, i) => [n.id, i]));
+    const mass = look.field === "mass";
+    const white = new THREE.Color("#eef3fa");
+    fld.setGraph(
+      ordered.map((n) => ({
+        id: n.id,
+        importance: n.data.importance,
+        degree: n.degree,
+        color: mass ? white : new THREE.Color(topicColor(topics?.topic.get(n.id) ?? 0)),
+      })),
+      data.links
+        .filter((l) => slot.has(linkEnd(l.source)!) && slot.has(linkEnd(l.target)!))
+        .slice(0, FIELD_MAX_EDGES)
+        .map((l) => ({ a: slot.get(linkEnd(l.source)!)!, b: slot.get(linkEnd(l.target)!)!, weight: l.data.weight ?? 1 })),
+    );
+    fieldIndex.current = {
+      nodes: ordered,
+      edges: data.links
+        .filter((l) => slot.has(linkEnd(l.source)!) && slot.has(linkEnd(l.target)!))
+        .slice(0, FIELD_MAX_EDGES)
+        .map((l) => ({ id: l.id, a: l.data.sourceId, b: l.data.targetId })),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, topics]);
 
   // ---- Animation loop ------------------------------------------------------
   useEffect(() => {
@@ -562,6 +643,44 @@ export default function MindCanvas({
       for (const h of hls.values()) if (now - h.at < HIGHLIGHT_MS * 0.8) anyActive = true;
       const usingNow = anyActive && !fs && !m;
 
+      const fld = field.current;
+      if (fld && camera && g) {
+        const idx = fieldIndex.current;
+        const pos = fld.positions;
+        const st = fld.states;
+        idx.nodes.forEach((n, i) => {
+          pos[i * 4] = n.x ?? 0;
+          pos[i * 4 + 1] = n.y ?? 0;
+          pos[i * 4 + 2] = n.z ?? 0;
+          pos[i * 4 + 3] = n.r * 0.6;
+          const hl = hls.get(n.id);
+          const age = hl ? (now - hl.at) / HIGHLIGHT_MS : 1;
+          const active = hl && age < 1 ? 1 - age : 0;
+          const dimmed = (fs && !fs.has(n.id)) || (m && !m.has(n.id));
+          st[i * 4] = active;
+          st[i * 4 + 1] = dimmed ? 0.12 : usingNow && active === 0 && n.id !== sel ? 0.3 : 1;
+          // Grows in: fibres reach out from the peak.
+          const grow = growOf(n.id, 1300);
+          st[i * 4 + 2] = 1 - Math.pow(1 - grow, 3);
+          st[i * 4 + 3] = n.id === sel || n.id === fid ? 1 : 0;
+        });
+        const es = fld.edgeStates;
+        idx.edges.forEach((e, i) => {
+          const hl = hls.get(e.id);
+          const active = hl ? Math.max(0, 1 - (now - hl.at) / HIGHLIGHT_MS) : 0;
+          const touches = fid ? e.a === fid || e.b === fid : false;
+          const inMatch = m ? m.has(e.a) && m.has(e.b) : true;
+          es[i * 4] = Math.min(1, active * 1.15);
+          es[i * 4 + 1] = fs ? (touches || e.id === edgeId ? 1 : 0.1) : inMatch ? (usingNow && active === 0 ? 0.25 : 1) : 0.1;
+          es[i * 4 + 2] = growOf(e.id, 1100);
+          es[i * 4 + 3] = e.id === edgeId ? 1 : 0;
+        });
+        fld.commitPositions(idx.nodes.length);
+        fld.commitStates();
+        const cam = camera as THREE.PerspectiveCamera;
+        fld.setView(g.renderer().getPixelRatio(), sizeRef.current.height, cam.fov);
+      }
+
       const riser = look.node === "riser";
       for (const entry of nodes.current.values()) {
         const hl = hls.get(entry.id);
@@ -631,14 +750,25 @@ export default function MindCanvas({
           const e = toScreen(edge);
           return { entry, ...c, r: Math.hypot(e.x - c.x, e.y - c.y), dist };
         });
-        const placed: { x: number; y: number; w: number; h: number }[] = [];
+        // The strip across the top holds the map switch and the readout.
+        const placed: { x: number; y: number; w: number; h: number }[] = tower ? [] : [{ x: 0, y: 0, w, h: 40 }];
         // The tower's layer names count as taken space, so memory labels move off them.
         const canvasEl = fg.current?.renderer().domElement;
-        if (canvasEl && tower) {
+        if (canvasEl && (tower || look.ambient === "streets")) {
           const cr = canvasEl.getBoundingClientRect();
           canvasEl.parentElement?.parentElement?.querySelectorAll<HTMLElement>(".mind-tick").forEach((el) => {
             const r = el.getBoundingClientRect();
-            if (r.width && el.style.display !== "none") placed.push({ x: r.left - cr.left, y: r.top - cr.top, w: r.width, h: r.height });
+            if (!r.width || el.style.display === "none") return;
+            const rect = { x: r.left - cr.left, y: r.top - cr.top, w: r.width, h: r.height };
+            if (!tower) {
+              // Street time marks: hidden under the switch strip or off the
+              // edge; otherwise memory names keep clear of them.
+              const off = rect.y < 42 || rect.x < 0 || rect.x + rect.w > w || rect.y + rect.h > h;
+              const vis = off ? "hidden" : "visible";
+              if (el.style.visibility !== vis) el.style.visibility = vis;
+              if (off) return;
+            }
+            placed.push(rect);
           });
         }
         const hitsDisc = (rect: { x: number; y: number; w: number; h: number }, self: NodeEntry) =>
@@ -668,7 +798,7 @@ export default function MindCanvas({
           if (!r.entry.labelW) r.entry.labelW = r.entry.label.offsetWidth;
           const est = labelBox(r.entry.label.textContent ?? "", light);
           const box = { w: r.entry.labelW || est.w, h: r.entry.label.offsetHeight || est.h };
-          const gap = r.r + 5;
+          const gap = fieldStyle ? Math.max(4, r.r * 0.5) + 3 : r.r + 5;
           const right = { x: r.x + gap, y: r.y - box.h / 2, w: box.w, h: box.h };
           const left = { x: r.x - gap - box.w, y: r.y - box.h / 2, w: box.w, h: box.h };
           const fits = (rect: typeof right) => !hitsLabel(rect) && !hitsDisc(rect, r.entry) && rect.x > 2 && rect.x + rect.w < w - 2;
@@ -753,12 +883,23 @@ export default function MindCanvas({
       const few = THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2);
       const radius = n.r * (tower ? few : few * 0.95) * (look.nodeScale ?? 1);
       const visual = createLookMemory(n.data, radius, look, light);
+      if (fieldStyle) {
+        if (!born.current.has(n.id)) {
+          const order = firstBuild.current ? cache.order(n.id) : 0;
+          born.current.set(n.id, performance.now() + Math.min(order * 60, 2400));
+        }
+        if (!labelledRef.current?.has(n.id)) {
+          // Drawn by the field; tappable, but no name of its own.
+          nodes.current.delete(n.id);
+          return visual.group;
+        }
+      }
       visual.group.userData.facetEls = [...visual.group.children]
         .filter((c): c is CSS2DObject => c instanceof CSS2DObject)
         .map((c) => c.element);
       const label = document.createElement("div");
       label.className = "mind-label";
-      label.dataset.style = look.labels === "tag" ? "network" : look.labels === "plain" ? "tower" : look.labels;
+      label.dataset.style = fieldStyle ? "field" : look.labels === "tag" ? "network" : look.labels === "plain" ? "tower" : look.labels;
       label.textContent = n.data.label.length > 32 ? `${n.data.label.slice(0, 31)}…` : n.data.label;
       label.style.opacity = "0";
       // Anchored at the memory's centre; the placement pass puts it beside.
@@ -791,6 +932,21 @@ export default function MindCanvas({
 
   const linkThreeObject = useCallback(
     (l: GLink) => {
+      if (fieldStyle) {
+        // The field draws the string; this invisible line is only for tapping it.
+        if (!born.current.has(l.id)) {
+          const start = Math.max(born.current.get(l.data.sourceId) ?? 0, born.current.get(l.data.targetId) ?? 0);
+          born.current.set(l.id, Math.max(performance.now(), start) + 350);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
+        const line = new THREE.Line(geo, pickLineMaterial);
+        // Skipped by the renderer (no GPU buffers), still hit by taps.
+        line.visible = false;
+        line.userData = { source: l.data.sourceId, target: l.data.targetId, id: l.id };
+        links.current.delete(l.id);
+        return line;
+      }
       const s = cache.get(linkEnd(l.source)!);
       const t = cache.get(linkEnd(l.target)!);
       const color = (n: GNode | undefined) =>
@@ -875,6 +1031,16 @@ export default function MindCanvas({
   const endV = useRef(new THREE.Vector3());
   const linkPositionUpdate = useCallback(
     (obj: THREE.Object3D, coords: { start: { x: number; y: number; z: number }; end: { x: number; y: number; z: number } }, link: GLink) => {
+      if (fieldStyle) {
+        const line = obj as THREE.Line;
+        const attr = line.geometry?.getAttribute("position") as THREE.BufferAttribute | undefined;
+        if (attr) {
+          attr.setXYZ(0, coords.start.x, coords.start.y, coords.start.z);
+          attr.setXYZ(1, coords.end.x, coords.end.y, coords.end.z);
+          line.geometry.boundingSphere = null;
+        }
+        return true;
+      }
       const bundle = links.current.get(link.id);
       if (!bundle || bundle.object !== obj) return false;
       const s = cache.get(linkEnd(link.source)!);
@@ -886,7 +1052,7 @@ export default function MindCanvas({
       bundle.update(startV.current, endV.current, (s?.r ?? 4) * k, (t?.r ?? 4) * k);
       return true;
     },
-    [cache, tower, look.nodeScale],
+    [cache, tower, look.nodeScale, fieldStyle],
   );
 
   // Globe follows the extent of the map.
@@ -913,6 +1079,16 @@ export default function MindCanvas({
     }
     extent.current = Math.max(60, max);
     floorY.current = floor - 18;
+    if (fieldStyle && data.nodes.length > 0) {
+      // While a big mind is still spreading out, keep it framed.
+      const now = performance.now();
+      const ratio = extent.current / Math.max(1, fittedExtent.current);
+      if ((ratio > 1.15 || ratio < 0.8) && now - lastAutoFit.current > 1500 && now - lastTouch.current > 8000) {
+        lastAutoFit.current = now;
+        fittedExtent.current = extent.current;
+        fitRef.current?.(700);
+      }
+    }
     if (look.node === "tuft" && data.nodes.length) {
       // The thread mass is lit as one form around its own centre.
       const c = massLight.uMassCenter.value.set(0, 0, 0);
@@ -923,7 +1099,7 @@ export default function MindCanvas({
       massLight.uMassRadius.value = reach;
     }
     lookAmbient.current?.setExtent(extent.current, floor - 18);
-  }, [data.nodes, tower, spacing, look.node]);
+  }, [data.nodes, tower, spacing, look.node, fieldStyle]);
 
   // ---- Camera --------------------------------------------------------------
   const nodesForFit = useRef(data.nodes);
@@ -949,7 +1125,7 @@ export default function MindCanvas({
         let radius = look.layout === "core" && look.ambient === "ring" ? coreRadius(fullCountRef.current) * 2.75 : 20;
         for (const n of pts) {
           // Thread tufts reach well past the memory itself; keep most of them in frame.
-          const reach = look.node === "tuft" ? 4 : 1.6;
+          const reach = look.node === "tuft" ? 4 : fieldStyle ? 1.2 : 1.6;
           const d = center.distanceTo(new THREE.Vector3(n.x, n.y, n.z)) + n.r * reach * drawn;
           if (d > radius) radius = d;
         }
@@ -960,6 +1136,21 @@ export default function MindCanvas({
         // A little extra room across, where the name tags sit.
         const half = Math.min(halfV * 0.94, halfH * 0.8);
         let dist = radius / Math.sin(half);
+        if (fieldStyle) {
+          // The field turns about its upright axis: frame the cylinder it
+          // sweeps, which fills a wide or tall frame better than a sphere.
+          // A lone outlying peak may poke out a little; the form fills the frame.
+          const pct = (list: number[]) => {
+            list.sort((a, b) => a - b);
+            const q = list[Math.min(list.length - 1, Math.floor(list.length * (pts.length > 30 ? 0.9 : 1) - 1e-9))] ?? 20;
+            return Math.max(20, q);
+          };
+          const rXZ = pct(pts.map((n) => Math.hypot((n.x ?? 0) - center.x, (n.z ?? 0) - center.z) + n.r * 0.6));
+          // Up and down, the near side of the form looms larger, so the full
+          // 3D reach counts there.
+          const r3 = pct(pts.map((n) => Math.hypot((n.x ?? 0) - center.x, ((n.y ?? 0) - center.y) * 1.08, (n.z ?? 0) - center.z) + n.r * 0.6));
+          dist = Math.max(r3 / Math.sin(halfV * 0.9), rXZ / Math.sin(halfH * 0.8));
+        }
         if (look.elevation !== undefined && look.layout === "radial") {
           // A tilted map is foreshortened top to bottom, so it can come
           // closer than its bounding sphere allows and fill the frame.
@@ -1038,6 +1229,13 @@ export default function MindCanvas({
   );
 
   useEffect(() => {
+    fitRef.current = (ms?: number) => {
+      fittedExtent.current = extent.current;
+      fit(ms);
+    };
+  }, [fit]);
+
+  useEffect(() => {
     if (fitNonce) fit();
   }, [fitNonce, fit]);
 
@@ -1064,9 +1262,13 @@ export default function MindCanvas({
   const hasNodes = data.nodes.length > 0;
   useEffect(() => {
     if (!hasNodes) return;
-    const t = setTimeout(() => fit(1000), 900);
+    const t = setTimeout(() => {
+      fit(1000);
+      // A big mind may take a while to settle; resizes re-frame from here on.
+      if (fieldStyle) didFit.current = true;
+    }, 900);
     return () => clearTimeout(t);
-  }, [hasNodes, fit]);
+  }, [hasNodes, fit, fieldStyle]);
 
   useEffect(() => {
     if (!focusRequest) return;
@@ -1122,6 +1324,9 @@ export default function MindCanvas({
           didFit.current = true;
           setWarmup(0);
           fit(1200);
+        } else if (fieldStyle && data.nodes.length > 0 && performance.now() - lastTouch.current > 8000) {
+          // The layout has settled into its final size: frame it again.
+          fit(900);
         }
       }}
       nodeThreeObject={nodeThreeObject}

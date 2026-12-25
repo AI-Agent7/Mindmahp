@@ -55,8 +55,12 @@ export function MissionLayout({ slots }: { slots: Slots }) {
               expanded={mapFull}
               onToggleExpanded={() => setMapFull((v) => !v)}
             />
-            <span className="pointer-events-none absolute left-2.5 top-3 font-mono text-[9px] uppercase tracking-[0.25em] text-cyan-200/60">
-              Live · {r.memories} mem · {r.links} links
+            {/* Two short lines, so it stays clear of the map switch on a phone. */}
+            <span className="pointer-events-none absolute left-2.5 top-2.5 flex flex-col gap-0.5 font-mono text-[9px] uppercase leading-tight tracking-[0.2em] text-cyan-200/60">
+              <span>Live</span>
+              <span>
+                {r.memories} mem · {r.links} links
+              </span>
             </span>
           </div>
         </div>

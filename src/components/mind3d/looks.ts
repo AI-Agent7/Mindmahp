@@ -21,7 +21,8 @@ export type LookId =
   | "survey"
   | "mass"
   | "chaos"
-  | "radial";
+  | "radial"
+  | "thought";
 
 /** How memories arrange themselves in space. */
 export type LookLayout =
@@ -42,6 +43,7 @@ export type LookLayout =
   | "core" // packed tight around a centre
   | "spikes" // thrown out from the centre along spikes
   | "street" // over a street map, higher the newer
+  | "topics" // topics as regions of one form, memories as peaks on its surface
   | "shell"
   | "disc";
 
@@ -64,7 +66,8 @@ export type LookNode =
   | "tip" // a bright point at a spike's tip
   | "speckle" | "tuft" // a patch of blue speckles
   | "cross" // a survey cross
-  | "riser"; // a point held up on a thin line from the ground
+  | "riser" // a point held up on a thin line from the ground
+  | "field"; // a peak in the shared fibre field (see fibre-field.ts)
 
 /** How a string runs between two memories. */
 export type LookCurve =
@@ -104,7 +107,8 @@ export type LookAmbient =
   | "streets"
   | "chart"
   | "page"
-  | "smoke";
+  | "smoke"
+  | "field";
 
 export interface Look {
   id: LookId;
@@ -148,6 +152,8 @@ export interface Look {
   camera?: "orbit" | "inside" | "fly";
   /** Lens width in degrees (wider for being inside or flying). */
   fov?: number;
+  /** Drawn as one fibre field (node "field"): the thread mass or the coloured thought map. */
+  field?: "mass" | "thought";
 }
 
 export const LOOKS: Record<LookId, Look> = {
@@ -293,7 +299,7 @@ export const LOOKS: Record<LookId, Look> = {
     threadMix: 0.4,
     lineWidth: 1.1,
     lineOpacity: 0.6,
-    activeColor: "#ffffff",
+    activeColor: "#ffe2a8",
     background: "#030304",
     bloom: { strength: 0.3, radius: 0.3, threshold: 0.7 },
     exposure: 1,
@@ -393,24 +399,46 @@ export const LOOKS: Record<LookId, Look> = {
   mass: {
     id: "mass",
     name: "Thread mass",
-    blurb: "A soft grey mass of threads pulled into points, with memories as patches of blue speckle",
-    layout: "spikes",
-    node: "tuft",
-    curve: "dendrite",
-    ambient: "studio",
-    palette: ["#7dd3fc", "#38bdf8", "#0ea5e9", "#0284c7", "#1d4ed8"],
+    blurb: "A soft grey mass of fine threads pulled into sharp points, with memories as clouds of blue specks",
+    layout: "topics",
+    node: "field",
+    curve: "sag",
+    ambient: "field",
+    palette: ["#eef3fa", "#eef3fa", "#eef3fa", "#eef3fa", "#eef3fa"],
     thread: "#f2f7ff",
-    threadMix: 0.45,
-    lineWidth: 2.8,
+    threadMix: 0,
+    lineWidth: 1,
     lineOpacity: 1,
     activeColor: "#fbbf24",
-    background: "#1a1b1e",
-    backdrop: ["#44454b", "#25262a", "#0f1012"],
+    background: "#1b1d1f",
+    backdrop: ["#3a3d40", "#232527", "#121314"],
     bloom: null,
     exposure: 1,
     additive: false,
     labels: "tag",
-    light: [-0.8, 0.45, 0.4],
+    field: "mass",
+  },
+  thought: {
+    id: "thought",
+    name: "Thought map",
+    blurb: "Every topic its own colour: fans of threads rising to sharp peaks, one string per real connection, with names",
+    layout: "topics",
+    node: "field",
+    curve: "sag",
+    ambient: "field",
+    palette: ["#e8a23a", "#e8a23a", "#e8a23a", "#e8a23a", "#e8a23a"],
+    thread: "#ffffff",
+    threadMix: 0,
+    lineWidth: 1,
+    lineOpacity: 1,
+    activeColor: "#ffffff",
+    background: "#040405",
+    backdrop: ["#0d0d10", "#070708", "#020203"],
+    bloom: null,
+    exposure: 1,
+    additive: false,
+    labels: "tag",
+    field: "thought",
   },
 
   // ── Option 6 · Studio light ─────────────────────────────────────────────

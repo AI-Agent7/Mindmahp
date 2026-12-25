@@ -44,6 +44,8 @@ export function createLookMemory(node: NodeInfo, radius: number, look: Look, lig
       return cross(node, radius, look);
     case "riser":
       return riser(node, radius, look);
+    case "field":
+      return fieldPick(radius);
     default:
       return glossy(node, radius, look, light);
   }
@@ -484,8 +486,11 @@ function finish(group: THREE.Group, radius: number, node: NodeInfo, look: Look, 
       ringMaterial.opacity += ((selected ? 0.9 : 0) - ringMaterial.opacity) * 0.15;
       ringMaterial.rotation = time * 0.4;
       if (pin) (pin.material as THREE.SpriteMaterial).opacity = alpha * 0.5;
-      glow.material.opacity = alpha * active * (look.lightTheme ? 0.45 : 0.75 + pulse * 0.25);
-      glow.sprite.scale.setScalar(radius * (4.5 + active * 1.5 + pulse * 0.6));
+      // Street: a tight halo, so a lit memory reads as a point of light,
+      // not a blown-out flare over its neighbours.
+      const tight = look.node === "riser";
+      glow.material.opacity = alpha * active * (look.lightTheme ? 0.45 : tight ? 0.4 + pulse * 0.15 : 0.75 + pulse * 0.25);
+      glow.sprite.scale.setScalar(radius * (tight ? 2.4 + active * 0.6 + pulse * 0.3 : 4.5 + active * 1.5 + pulse * 0.6));
     },
   };
 }
@@ -797,4 +802,21 @@ function ink(node: NodeInfo, radius: number, look: Look): MemoryVisual {
       end.update(alpha, active, selected, time);
     },
   };
+}
+
+// The fibre field draws every memory itself; each memory keeps only an
+// invisible sphere so it can still be tapped. Shared and never drawn, so
+// nothing is uploaded to the GPU per memory.
+const pickGeometry = new THREE.SphereGeometry(1, 8, 6);
+const pickMaterial = new THREE.MeshBasicMaterial({ visible: false });
+function fieldPick(radius: number): MemoryVisual {
+  const group = new THREE.Group();
+  const mesh = new THREE.Mesh(pickGeometry, pickMaterial);
+  // Generous, so a peak is easy to hit with a finger.
+  mesh.scale.setScalar(Math.max(radius, 6));
+  // Hidden objects are skipped by the renderer (no GPU upload at all) but
+  // still hit by the tap raycaster.
+  mesh.visible = false;
+  group.add(mesh);
+  return { group, radius, facetCount: 0, animate() {} };
 }
