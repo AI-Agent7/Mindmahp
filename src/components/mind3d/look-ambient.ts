@@ -224,6 +224,13 @@ export function createLookAmbient(scene: THREE.Scene, renderer: THREE.WebGLRende
     el.textContent = text;
     if (look.lightTheme) el.style.color = "rgba(28,25,23,0.55)";
     if (look.ambient === "chart") el.style.color = "rgba(216,203,180,0.6)";
+    if (look.ambient === "streets") {
+      // Over the lit street map the time marks need a backing to stay readable.
+      el.style.color = "rgba(240,236,228,0.9)";
+      el.style.background = "rgba(6,6,8,0.72)";
+      el.style.padding = "2px 5px";
+      el.style.borderRadius = "3px";
+    }
     const obj = new CSS2DObject(el);
     obj.position.copy(pos);
     structure?.add(obj);
