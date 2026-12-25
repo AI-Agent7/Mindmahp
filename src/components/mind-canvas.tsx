@@ -751,7 +751,7 @@ export default function MindCanvas({
           return { entry, ...c, r: Math.hypot(e.x - c.x, e.y - c.y), dist };
         });
         // The strip across the top holds the map switch and the readout.
-        const placed: { x: number; y: number; w: number; h: number }[] = tower ? [] : [{ x: 0, y: 0, w, h: 40 }];
+        const placed: { x: number; y: number; w: number; h: number }[] = tower ? [] : [{ x: 0, y: 0, w, h: 40 }, { x: 0, y: 0, w: 110, h: 52 }];
         // The tower's layer names count as taken space, so memory labels move off them.
         const canvasEl = fg.current?.renderer().domElement;
         if (canvasEl && (tower || look.ambient === "streets")) {
