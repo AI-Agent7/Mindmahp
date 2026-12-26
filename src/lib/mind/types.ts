@@ -191,6 +191,14 @@ export class NotFoundError extends Error {
   }
 }
 
+/** Something the app needs isn't set up yet; the message says what, plainly. */
+export class NotReadyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "NotReadyError";
+  }
+}
+
 export class ConflictError extends Error {
   constructor(message: string) {
     super(message);

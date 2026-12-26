@@ -6,6 +6,7 @@ import {
   ConflictError,
   DEFAULT_SETTINGS,
   NotFoundError,
+  NotReadyError,
   type Conversation,
   type ConversationSummary,
   type MindEdge,
@@ -169,7 +170,11 @@ export class SupabaseStore implements MindStore {
   async resetMemories() {
     // One transaction in the database: copy to private.memory_resets, then clear.
     const { data, error } = await this.db.rpc("reset_memories");
-    if (error?.code === "PGRST202") throw new Error("Clearing isn't set up in the database yet. Try again in a few minutes.");
+    if (error?.code === "PGRST202") {
+      throw new NotReadyError(
+        "Clearing isn't switched on yet: it needs one approval in the database first. Nothing was deleted.",
+      );
+    }
     if (error) fail(error);
     const r = data as { memories: number; links: number };
     return { memories: r.memories, links: r.links };
