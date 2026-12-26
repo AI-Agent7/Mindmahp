@@ -126,4 +126,22 @@ describe("POST /api/chat (demo model, end to end)", () => {
     const res = await POST(new Request("http://test/api/chat", { method: "POST", body: "{}" }));
     expect(res.status).toBe(400);
   });
+
+  it("clears memories and links but keeps a copy, thoughts and chats", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const store = await getStore();
+    const a = await upsertNode({ label: "Reset A", summary: "x", tags: [], importance: 2 });
+    const b = await upsertNode({ label: "Reset B", summary: "y", tags: [], importance: 2 });
+    await link(a.node.id, b.node.id, "relates_to");
+    await store.saveConversation("c-reset", "Keep me", [{ id: "m1", role: "user", parts: [] }]);
+    const before = await store.getGraph();
+    const r = await store.resetMemories();
+    expect(r).toEqual({ memories: before.nodes.length, links: before.edges.length });
+    expect(await store.getGraph()).toEqual({ nodes: [], edges: [] });
+    expect(await store.getConversation("c-reset")).not.toBeNull();
+    const copies = readdirSync(path.join(dir, "memory-resets"));
+    expect(copies).toHaveLength(1);
+    const copy = JSON.parse(readFileSync(path.join(dir, "memory-resets", copies[0]), "utf8"));
+    expect(copy.nodes).toHaveLength(before.nodes.length);
+  });
 });
