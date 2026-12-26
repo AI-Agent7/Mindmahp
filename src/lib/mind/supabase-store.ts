@@ -296,6 +296,16 @@ export class SupabaseStore implements MindStore {
     return data.map((r) => ({ id: r.id, title: r.title, updatedAt: r.updated_at }));
   }
 
+  async recentConversationMessages(limit: number) {
+    const { data, error } = await this.db
+      .from("conversations")
+      .select("id,messages")
+      .order("updated_at", { ascending: false })
+      .limit(limit);
+    if (error) fail(error);
+    return data.map((r) => ({ id: r.id as string, messages: (r.messages as unknown[]) ?? [] }));
+  }
+
   async getConversation(id: string): Promise<Conversation | null> {
     const { data, error } = await this.db
       .from("conversations")

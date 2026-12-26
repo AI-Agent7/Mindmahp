@@ -299,6 +299,15 @@ export class LocalStore implements MindStore {
     );
   }
 
+  recentConversationMessages(limit: number) {
+    return this.read((d) =>
+      [...d.conversations]
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, limit)
+        .map((c) => ({ id: c.id, messages: c.messages ?? [] })),
+    );
+  }
+
   getConversation(id: string) {
     return this.read((d) => d.conversations.find((c) => c.id === id) ?? null);
   }

@@ -213,6 +213,7 @@ export default function MindCanvas({
             edges: fullGraph.edges.filter(
               (e) => visible.edges.has(e.id) && visible.nodes.has(e.sourceId) && visible.nodes.has(e.targetId),
             ),
+            traces: fullGraph.traces?.filter((t) => visible.nodes.has(t.nodeId)),
           }
         : fullGraph,
     [fullGraph, visible],
@@ -277,7 +278,7 @@ export default function MindCanvas({
     }
     const rank = (n: MindNode) => (n.pinned ? 4 : 0) + n.importance + Math.min(degree.get(n.id) ?? 0, 10) * 0.5;
     const top = [...graph.nodes].sort((a, b) => rank(b) - rank(a) || b.createdAt.localeCompare(a.createdAt));
-    return new Set(top.slice(0, light ? 18 : 36).map((n) => n.id));
+    return new Set(top.slice(0, light ? 40 : 60).map((n) => n.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fieldStyle, graph]);
   const labelledRef = useRef(labelled);
@@ -550,6 +551,10 @@ export default function MindCanvas({
         .filter((l) => slot.has(linkEnd(l.source)!) && slot.has(linkEnd(l.target)!))
         .slice(0, FIELD_MAX_EDGES)
         .map((l) => ({ a: slot.get(linkEnd(l.source)!)!, b: slot.get(linkEnd(l.target)!)!, weight: l.data.weight ?? 1 })),
+      // Mass: one point and one line per real thought or reply.
+      mass
+        ? (graph.traces ?? []).filter((t) => slot.has(t.nodeId)).map((t) => ({ a: slot.get(t.nodeId)!, key: t.id }))
+        : undefined,
     );
     fieldIndex.current = {
       nodes: ordered,
@@ -559,7 +564,7 @@ export default function MindCanvas({
         .map((l) => ({ id: l.id, a: l.data.sourceId, b: l.data.targetId })),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, topics]);
+  }, [data, topics, graph.traces]);
 
   // ---- Animation loop ------------------------------------------------------
   useEffect(() => {
@@ -1139,6 +1144,7 @@ export default function MindCanvas({
         // A little extra room across, where the name tags sit.
         const half = Math.min(halfV * 0.94, halfH * 0.8);
         let dist = radius / Math.sin(half);
+        let lift = 0;
         if (fieldStyle) {
           // The field turns about its upright axis: frame the cylinder it
           // sweeps, which fills a wide or tall frame better than a sphere.
@@ -1152,7 +1158,12 @@ export default function MindCanvas({
           // Up and down, the near side of the form looms larger, so the full
           // 3D reach counts there.
           const r3 = pct(pts.map((n) => Math.hypot((n.x ?? 0) - center.x, ((n.y ?? 0) - center.y) * 1.08, (n.z ?? 0) - center.z) + n.r * 0.6));
-          dist = Math.max(r3 / Math.sin(halfV * 0.9), rXZ / Math.sin(halfH * 0.8));
+          // The strip across the top (map switch, readout) is not room for
+          // the form: frame it in the space below and aim a little higher.
+          const top = Math.min(56, height * 0.18);
+          const halfVe = Math.atan(Math.tan(halfV) * (1 - top / Math.max(1, height)));
+          dist = Math.max(r3 / Math.sin(halfVe * 0.9), rXZ / Math.sin(halfH * 0.8));
+          lift = (top / 2) * ((2 * dist * Math.tan(halfV)) / Math.max(1, height));
         }
         if (look.elevation !== undefined && look.layout === "radial") {
           // A tilted map is foreshortened top to bottom, so it can come
@@ -1168,6 +1179,7 @@ export default function MindCanvas({
           const az = Math.atan2(dir.x, dir.z);
           dir.set(Math.sin(az) * Math.cos(look.elevation), Math.sin(look.elevation), Math.cos(az) * Math.cos(look.elevation));
         }
+        center.y += lift;
         const cam = center.clone().addScaledVector(dir, dist);
         g.cameraPosition({ x: cam.x, y: cam.y, z: cam.z }, { x: center.x, y: center.y, z: center.z }, ms);
         return;

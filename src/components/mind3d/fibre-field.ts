@@ -28,6 +28,13 @@ export interface FieldNode {
   color: THREE.Color;
 }
 
+export interface FieldTrace {
+  /** Index of the memory it drew on. */
+  a: number;
+  /** Stable id, so a thought keeps its place. */
+  key: string;
+}
+
 export interface FieldEdge {
   a: number;
   b: number;
@@ -72,6 +79,18 @@ const common = /* glsl */ `
     float inner = clamp(len / max(uBody, 1.0), 0.0, 1.0);
     return lam * mix(1.05, 0.4, clamp(back * 0.45 + 0.3, 0.0, 1.0)) * mix(0.72, 1.0, inner);
   }
+  // Where a thought sits: in toward the middle of the form from the memory
+  // it drew on, so every memory's thoughts fan in from a sharp point.
+  // Each memory's thoughts gather in their own cloud across the form, so
+  // its lines fan out from the memory to that cloud of blue points.
+  vec3 hash3(float n) {
+    return fract(sin(vec3(n * 12.9898, n * 78.233, n * 37.719)) * 43758.5453) * 2.0 - 1.0;
+  }
+  vec3 traceAt(vec3 A, float id, vec3 s, float d) {
+    vec3 h = hash3(id + 1.0);
+    vec3 cl = mix(A, uCenter, 1.05 + 0.45 * h.x) + normalize(h + 0.001) * uBody * 0.42;
+    return cl + s * uBody * (0.05 + 0.22 * d);
+  }
 `;
 
 const fibreVertex = /* glsl */ `
@@ -91,6 +110,19 @@ const fibreVertex = /* glsl */ `
     float dim = sa.y;
     vec3 Q;
     vec3 C;
+    if (aRef.y < -1.5) {
+      // A thought's single straight line, from its memory to the thought.
+      Q = traceAt(P, aRef.x, aSeed.xyz, aRef.w);
+      vec3 p0 = mix(P, Q, aRef.z * sa.z);
+      float sh0 = shadeAt(p0);
+      vec3 lit0 = colA * (0.04 + 1.25 * pow(sh0, 1.3)) * (1.0 + 0.12 * aSeed.w);
+      float a0 = uAlpha * (1.0 - 0.45 * aRef.z) * dim * uGain;
+      lit0 = mix(lit0, uActive, sa.x);
+      a0 = mix(a0, min(1.0, uAlpha * 3.0 + 0.2), sa.x);
+      vCol = vec4(lit0, a0);
+      gl_Position = projectionMatrix * viewMatrix * vec4(p0, 1.0);
+      return;
+    }
     if (aRef.y >= 0.0) {
       vec4 B = nodeTex(uPos, aRef.y);
       vec4 sb = nodeTex(uState, aRef.y);
@@ -129,6 +161,7 @@ const lineFragment = /* glsl */ `
 const edgeVertex = /* glsl */ `
   ${common}
   uniform sampler2D uEdge; // active, opacity, grow, selected
+  uniform float uSag;
   attribute vec4 aRef;     // node a, node b, t, edge index
   attribute vec3 aSeed;
   uniform float uAlpha;
@@ -144,7 +177,7 @@ const edgeVertex = /* glsl */ `
     vec3 mid = (A.xyz + B.xyz) * 0.5;
     float span = distance(A.xyz, B.xyz);
     // A string sags a little toward the middle of the form, never straight.
-    vec3 C = mix(mid, uCenter, 0.22) + aSeed * span * 0.12;
+    vec3 C = mix(mid, uCenter, 0.22 * uSag) + aSeed * span * 0.12 * uSag;
     float t = aRef.z;
     // A new string draws itself from one memory to the other.
     float tg = min(t, es.z);
@@ -178,13 +211,15 @@ const speckVertex = /* glsl */ `
     vec4 A = nodeTex(uPos, aRef.x);
     vec4 sa = nodeTex(uState, aRef.x);
     float d = aRef.z * sa.z;
-    vec3 p = mix(A.xyz, uCenter, d) + aSeed.xyz * uBody * (0.04 + 0.35 * d) * sa.z * uReach;
+    vec3 p = aRef.y < -1.5
+      ? mix(A.xyz, traceAt(A.xyz, aRef.x, aSeed.xyz, aRef.z), sa.z)
+      : mix(A.xyz, uCenter, d) + aSeed.xyz * uBody * (0.04 + 0.35 * d) * sa.z * uReach;
     float sh = shadeAt(p);
     vec3 col = mix(uDarkCol, uLitCol, sh) * (0.85 + 0.3 * aSeed.w);
     col = mix(col, uActive, sa.x * 0.85);
     vCol = vec4(col, (0.55 + 0.45 * sh) * sa.y * step(0.02, sa.z));
     vec4 mv = viewMatrix * vec4(p, 1.0);
-    gl_PointSize = clamp(aRef.w * uPR * uScale / max(1.0, -mv.z), 1.3 * uPR, 6.0 * uPR);
+    gl_PointSize = clamp(aRef.w * uPR * uScale / max(1.0, -mv.z), (aRef.y < -1.5 ? 2.3 : 1.3) * uPR, 6.0 * uPR);
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -230,12 +265,31 @@ const dotFragment = /* glsl */ `
 
 const peakFragment = /* glsl */ `
   precision highp float;
+  uniform float uSolid;
   varying vec4 vCol;
   varying float vHalo;
   void main() {
     vec2 c = gl_PointCoord - 0.5;
     float r = length(c) * 2.0;
     if (r > 1.0) discard;
+    if (uSolid > 0.5) {
+      // A small lit sphere: bright on the key-light side, shadowed below.
+      vec2 q = c * 2.0 / 0.78;
+      float rr = dot(q, q);
+      float halo = vHalo * pow(max(0.0, 1.0 - r), 2.0) * 0.7;
+      if (rr > 1.0) {
+        if (halo < 0.01) discard;
+        gl_FragColor = vec4(vCol.rgb, halo * vCol.a);
+        return;
+      }
+      vec3 nrm = vec3(q.x, -q.y, sqrt(1.0 - rr));
+      float dif = max(dot(nrm, normalize(vec3(-0.55, 0.6, 0.6))), 0.0);
+      float spec = pow(max(dot(reflect(-normalize(vec3(-0.55, 0.6, 0.6)), nrm), vec3(0.0, 0.0, 1.0)), 0.0), 24.0);
+      vec3 col = vCol.rgb * (0.18 + 0.95 * dif) + spec * 0.6;
+      float edge = smoothstep(1.0, 0.82, rr);
+      gl_FragColor = vec4(col, max(edge, halo) * vCol.a);
+      return;
+    }
     // A small bright core; in use, a soft gold halo around it.
     float core = smoothstep(0.42, 0.18, r);
     float halo = vHalo * pow(1.0 - r, 2.2) * 0.6;
@@ -252,7 +306,12 @@ export interface FibreField {
   states: Float32Array;
   /** Per connection: in use, opacity, grown, selected. */
   edgeStates: Float32Array;
-  setGraph(nodes: readonly FieldNode[], edges: readonly FieldEdge[]): void;
+  /**
+   * traces (Mass only): one per thought or reply, the memory it drew on. When
+   * given, the Mass is drawn only from these: a point per thought with one
+   * straight line to its memory, and one straight string per connection.
+   */
+  setGraph(nodes: readonly FieldNode[], edges: readonly FieldEdge[], traces?: readonly FieldTrace[]): void;
   /** Call after writing positions: re-centres the light and uploads if anything moved. */
   commitPositions(count: number): void;
   commitStates(): void;
@@ -418,6 +477,7 @@ export function createFibreField(style: FieldStyle, light: boolean, activeColor:
     uAlpha: { value: s.edgeAlpha },
     uTint: { value: new THREE.Color(s.edgeTint) },
     uTintMix: { value: s.edgeTintMix },
+    uSag: { value: 1 },
   };
   const eMat = new THREE.ShaderMaterial({
     uniforms: eUniforms,
@@ -437,7 +497,7 @@ export function createFibreField(style: FieldStyle, light: boolean, activeColor:
   pGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(FIELD_MAX_NODES * 3), 3));
   pGeo.setDrawRange(0, 0);
   const pMat = new THREE.ShaderMaterial({
-    uniforms: { ...shared, ...view, uTip: { value: new THREE.Color(s.tip) }, uTipMix: { value: s.tipMix } },
+    uniforms: { ...shared, ...view, uTip: { value: new THREE.Color(s.tip) }, uTipMix: { value: s.tipMix }, uSolid: { value: 0 } },
     vertexShader: peakVertex,
     fragmentShader: peakFragment,
     transparent: true,
@@ -455,9 +515,15 @@ export function createFibreField(style: FieldStyle, light: boolean, activeColor:
     attr.needsUpdate = true;
   };
 
-  function setGraph(nodes: readonly FieldNode[], edges: readonly FieldEdge[]) {
+  function setGraph(nodes: readonly FieldNode[], edges: readonly FieldEdge[], traces?: readonly FieldTrace[]) {
     const n = Math.min(nodes.length, FIELD_MAX_NODES);
     count = n;
+    if (style === "mass" && traces) {
+      setTraceGraph(nodes, edges, traces, n);
+      return;
+    }
+    eUniforms.uSag.value = 1;
+    pMat.uniforms.uSolid.value = 0;
     const neighbours: { i: number; w: number }[][] = Array.from({ length: n }, () => []);
     for (const e of edges) {
       if (e.a >= n || e.b >= n || e.a === e.b) continue;
@@ -611,6 +677,105 @@ export function createFibreField(style: FieldStyle, light: boolean, activeColor:
     for (let i = 0; i < n; i++) {
       pi[i] = i;
       ps[i] = (style === "mass" ? 1.2 : 1.6) + nodes[i].importance * 0.45 + Math.min(nodes[i].degree, 8) * 0.15;
+    }
+    pGeo.setDrawRange(0, n);
+    upload(pIndex, n);
+    upload(pSize, n);
+  }
+
+  function writeEdges(edges: readonly FieldEdge[], n: number) {
+    const er = eRef.array as Float32Array;
+    const es = eSeed.array as Float32Array;
+    let ev = 0;
+    edges.slice(0, FIELD_MAX_EDGES).forEach((e, ei) => {
+      if (e.a >= n || e.b >= n) return;
+      // Straight strings: two points each.
+      for (const tt of [0, 1]) {
+        er[ev * 4] = e.a;
+        er[ev * 4 + 1] = e.b;
+        er[ev * 4 + 2] = tt;
+        er[ev * 4 + 3] = ei;
+        es[ev * 3] = 0;
+        es[ev * 3 + 1] = 0;
+        es[ev * 3 + 2] = 0;
+        ev++;
+      }
+    });
+    eGeo.setDrawRange(0, ev);
+    upload(eRef, ev);
+    upload(eSeed, ev);
+  }
+
+  /**
+   * The Mass, true to what he actually thought: every memory is a node, every
+   * stored connection one straight string, and every thought or reply a blue
+   * point with exactly one straight line to the memory it drew on. Nothing
+   * decorative, so the fullness is earned by real thinking.
+   */
+  function setTraceGraph(nodes: readonly FieldNode[], edges: readonly FieldEdge[], traces: readonly FieldTrace[], n: number) {
+    for (let i = 0; i < n; i++) {
+      colors.set([Math.round(nodes[i].color.r * 255), Math.round(nodes[i].color.g * 255), Math.round(nodes[i].color.b * 255), 255], i * 4);
+    }
+    colorTex.needsUpdate = true;
+    const list = traces.filter((t) => t.a >= 0 && t.a < n).slice(0, Math.min(s.fibres, s.specks));
+    const ref = fRef.array as Float32Array;
+    const seed = fSeed.array as Float32Array;
+    const sr = sRef.array as Float32Array;
+    const ss = sSeed.array as Float32Array;
+    let v = 0;
+    list.forEach((t, k) => {
+      const rand = seeded(`trace:${t.key}`);
+      // Into the body, mostly part-way, with a few reaching deep.
+      const d = Math.pow(rand(), 0.8);
+      const u = rand() * 2 - 1;
+      const a = rand() * Math.PI * 2;
+      const rr = Math.cbrt(rand());
+      const q = Math.sqrt(1 - u * u);
+      const sx = Math.cos(a) * q * rr;
+      const sy = u * rr;
+      const sz = Math.sin(a) * q * rr;
+      const tint = rand() * 2 - 1;
+      for (const tt of [0, 1]) {
+        ref[v * 4] = t.a;
+        ref[v * 4 + 1] = -2;
+        ref[v * 4 + 2] = tt;
+        ref[v * 4 + 3] = d;
+        seed[v * 4] = sx;
+        seed[v * 4 + 1] = sy;
+        seed[v * 4 + 2] = sz;
+        seed[v * 4 + 3] = tint;
+        v++;
+      }
+      sr[k * 4] = t.a;
+      sr[k * 4 + 1] = -2;
+      sr[k * 4 + 2] = d;
+      sr[k * 4 + 3] = 2.2 + rand() * 1.8;
+      ss[k * 4] = sx;
+      ss[k * 4 + 1] = sy;
+      ss[k * 4 + 2] = sz;
+      ss[k * 4 + 3] = rand() * 2 - 1;
+    });
+    fGeo.setDrawRange(0, v);
+    upload(fRef, v);
+    upload(fSeed, v);
+    sGeo.setDrawRange(0, list.length);
+    upload(sRef, list.length);
+    upload(sSeed, list.length);
+    // Lines thin out as they multiply, so thousands still read as fine fans.
+    fUniforms.uAlpha.value = THREE.MathUtils.clamp(0.6 * Math.pow(120 / Math.max(120, list.length), 0.45), 0.13, 0.6);
+    shared.uReach.value = 1;
+    eUniforms.uSag.value = 0;
+    pMat.uniforms.uSolid.value = 1;
+    eUniforms.uAlpha.value = THREE.MathUtils.clamp(0.9 * Math.pow(40 / Math.max(40, edges.length), 0.4), 0.25, 0.9);
+    writeEdges(edges, n);
+    const pi = pIndex.array as Float32Array;
+    const ps = pSize.array as Float32Array;
+    const uses = new Array<number>(n).fill(0);
+    for (const t of list) uses[t.a]++;
+    for (let i = 0; i < n; i++) {
+      pi[i] = i;
+      // A memory is a crisp node, bigger the more it is drawn on and linked.
+      ps[i] = 5 + nodes[i].importance * 0.8 + Math.min(nodes[i].degree, 8) * 0.35 + Math.min(Math.log2(1 + uses[i]) * 0.5, 3);
     }
     pGeo.setDrawRange(0, n);
     upload(pIndex, n);
