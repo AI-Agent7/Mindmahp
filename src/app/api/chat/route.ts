@@ -8,6 +8,7 @@ import { effectiveModelId, friendlyModelError } from "@/lib/ai/models";
 import { getStore } from "@/lib/mind/store";
 import { parseFeelingTag } from "@/lib/mood";
 import { conversationIdSchema } from "@/lib/mind/types";
+import { STRIPPED_KEY, VIDEO_NOTE_PREFIX, restoreStripped } from "@/lib/chat-media";
 
 export const maxDuration = 120;
 
@@ -18,14 +19,18 @@ const bodySchema = z.object({
 
 function textOf(message: UIMessage | undefined) {
   return (message?.parts ?? [])
-    .map((p) => (p.type === "text" ? p.text : ""))
+    .map((p) => (p.type === "text" && !p.text.startsWith(VIDEO_NOTE_PREFIX) && !p.providerMetadata?.[STRIPPED_KEY] ? p.text : ""))
     .join(" ")
     .trim();
 }
 
-function titleFrom(text: string) {
+function titleFrom(text: string, message?: UIMessage) {
   const clean = text.replace(/\s+/g, " ").trim();
-  if (!clean) return "New chat";
+  if (!clean) {
+    const files = message?.parts.filter((p) => p.type === "file") ?? [];
+    if (files.some((p) => p.type === "file" && p.filename?.startsWith("video-frame"))) return "Video";
+    return files.length ? "Photo" : "New chat";
+  }
   return clean.length > 60 ? `${clean.slice(0, 57).trimEnd()}…` : clean;
 }
 
@@ -33,10 +38,14 @@ export async function POST(req: Request) {
   try {
     const { id, messages } = bodySchema.parse(await readJson(req));
     const store = await getStore();
-    const [settings, mood] = await Promise.all([
+    const [settings, mood, saved] = await Promise.all([
       store.getSettings(),
       store.listMoods(1).then((m) => m[0] ?? null).catch(() => null),
+      // Older messages arrive without their pictures (to keep requests
+      // small); the saved copy has them, and they're put back on save.
+      store.getConversation(id).catch(() => null),
     ]);
+    const keep = <M extends UIMessage>(list: M[]) => restoreStripped(list, saved?.messages as UIMessage[] | undefined);
     const demo = isMockMode();
 
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
@@ -52,7 +61,7 @@ export async function POST(req: Request) {
     // Save the new message straight away, so it survives even if the phone's
     // page dies before the reply finishes.
     await store
-      .saveConversation(id, titleFrom(textOf(firstUser)), messages as MindUIMessage[])
+      .saveConversation(id, titleFrom(textOf(firstUser), firstUser), keep(messages) as MindUIMessage[])
       .catch((err) => console.error("[mindmahp] early save failed", err));
 
     return createAgentUIStreamResponse({
@@ -80,7 +89,7 @@ export async function POST(req: Request) {
         const feeling = parseFeelingTag(reply);
         if (feeling) await store.addMood(feeling, "chat").catch((err) => console.error("[mindmahp] mood save failed", err));
         try {
-          await store.saveConversation(id, titleFrom(textOf(firstUser)), finalMessages as MindUIMessage[]);
+          await store.saveConversation(id, titleFrom(textOf(firstUser), firstUser), keep(finalMessages) as MindUIMessage[]);
         } catch (err) {
           console.error("[mindmahp] failed to save conversation", err);
         }

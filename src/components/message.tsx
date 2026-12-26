@@ -19,7 +19,13 @@ import {
   Trash2,
   Unlink,
   PencilLine,
+  Volume2,
+  Square,
+  Film,
 } from "lucide-react";
+import type { FileUIPart } from "ai";
+import { STRIPPED_KEY, VIDEO_FRAME_PREFIX, VIDEO_NOTE_PREFIX } from "@/lib/chat-media";
+import { speak, stopSpeaking, useCanSpeak, useSpeaking } from "@/lib/client/speech";
 import type { MindUIMessage } from "@/lib/ai/agent";
 import { useMind } from "./mind-provider";
 
@@ -234,19 +240,25 @@ export const Message = memo(function Message({
   onRegenerate?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const speaking = useSpeaking() === message.id;
+  const canSpeak = useCanSpeak();
   const text = stripFeelingTag(
     message.parts
-      .map((p) => (p.type === "text" ? p.text : ""))
+      .map((p) => (p.type === "text" && !p.text.startsWith(VIDEO_NOTE_PREFIX) && !(p.providerMetadata as Record<string, unknown> | undefined)?.[STRIPPED_KEY] ? p.text : ""))
       .join("\n\n")
       .trim(),
   );
 
   if (message.role === "user") {
+    const files = message.parts.filter((p): p is FileUIPart => p.type === "file");
     return (
-      <div className="flex justify-end animate-fade-in">
-        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-gradient-to-br from-glow-violet/25 to-glow-violet/10 px-4 py-2.5 text-[0.95rem] leading-relaxed text-white ring-1 ring-inset ring-glow-violet/25">
-          {text}
-        </div>
+      <div className="flex flex-col items-end gap-1.5 animate-fade-in">
+        {files.length > 0 && <SentMedia files={files} />}
+        {text && (
+          <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-gradient-to-br from-glow-violet/25 to-glow-violet/10 px-4 py-2.5 text-[0.95rem] leading-relaxed text-white ring-1 ring-inset ring-glow-violet/25">
+            {text}
+          </div>
+        )}
       </div>
     );
   }
@@ -283,7 +295,18 @@ export const Message = memo(function Message({
         )}
         {message.metadata?.recalled && !streaming && <RecalledRow ids={message.metadata.recalled} />}
         {!streaming && text && (
-          <div className="mt-1.5 flex gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+          <div className="mt-1.5 flex gap-0.5 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100">
+            {canSpeak && (
+              <button
+                type="button"
+                aria-label={speaking ? "Stop reading" : "Read aloud"}
+                title={speaking ? "Stop" : "Read aloud"}
+                onClick={() => (speaking ? stopSpeaking() : speak(text, message.id))}
+                className={`grid size-7 place-items-center rounded-md hover:bg-white/5 hover:text-white ${speaking ? "text-glow-cyan" : "text-ink-400"}`}
+              >
+                {speaking ? <Square className="size-3 fill-current" /> : <Volume2 className="size-3.5" />}
+              </button>
+            )}
             <button
               type="button"
               aria-label="Copy message"
@@ -314,3 +337,39 @@ export const Message = memo(function Message({
     </div>
   );
 });
+
+/** Photos, and videos as a strip of their stills, in a sent message. */
+function SentMedia({ files }: { files: FileUIPart[] }) {
+  const groups: { video: boolean; files: FileUIPart[] }[] = [];
+  for (const f of files) {
+    const frame = f.filename?.startsWith(VIDEO_FRAME_PREFIX) ?? false;
+    const last = groups[groups.length - 1];
+    // A video's frames are numbered from 1; a "-1-of-" starts a new video.
+    if (frame && last?.video && !f.filename?.startsWith(`${VIDEO_FRAME_PREFIX}-1-of-`)) last.files.push(f);
+    else groups.push({ video: frame, files: [f] });
+  }
+  return (
+    <div className="flex max-w-[85%] flex-wrap justify-end gap-1.5">
+      {groups.map((g, i) =>
+        g.video ? (
+          <div key={i} className="relative flex h-20 overflow-hidden rounded-xl ring-1 ring-white/10">
+            {g.files.map((f, k) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img key={k} src={f.url} alt={k === 0 ? "Video" : ""} className="h-full w-14 object-cover" />
+            ))}
+            <span className="absolute bottom-1 left-1 flex items-center gap-1 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white">
+              <Film className="size-3" /> Video
+            </span>
+          </div>
+        ) : (
+          g.files.map((f, k) => (
+            <a key={`${i}-${k}`} href={f.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-xl ring-1 ring-white/10">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={f.url} alt={f.filename ?? "Photo"} className="max-h-56 max-w-[240px] object-cover" />
+            </a>
+          ))
+        ),
+      )}
+    </div>
+  );
+}
