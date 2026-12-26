@@ -14,7 +14,7 @@ import { HALF_HEIGHT_PER_SPACING, createTowerAmbient, layerSpacing, type TowerAm
 import { memoryColor, type MemoryVisual } from "./mind3d/memory";
 import { createNetworkAmbient, type NetworkAmbient } from "./mind3d/network";
 import { LOOKS, lookColor, type LookId } from "./mind3d/looks";
-import { createLookMemory, massLight } from "./mind3d/look-memory";
+import { createLookMemory, massLight, memoryCrowd, setMemoryCrowd } from "./mind3d/look-memory";
 import { createLookAmbient, type LookAmbient } from "./mind3d/look-ambient";
 import { applyLayout, coreRadius } from "./mind3d/layouts";
 import { maxPixelRatio, setupPipeline, type Pipeline } from "./mind3d/pipeline";
@@ -456,6 +456,7 @@ export default function MindCanvas({
   const fullCountRef = useRef(fullGraph.nodes.length);
   useEffect(() => {
     fullCountRef.current = fullGraph.nodes.length;
+    setMemoryCrowd(fullGraph.nodes.length);
   }, [fullGraph.nodes.length]);
   // Layouts that depend on how memories connect re-shape when that changes.
   const depths = useMemo(() => (look.layout === "tree" || look.layout === "radial" ? depthsFrom(fullGraph) : null), [fullGraph, look.layout]);
@@ -848,7 +849,7 @@ export default function MindCanvas({
         const active = hl ? Math.max(0, 1 - (now - hl.at) / HIGHLIGHT_MS) : 0;
         const isEdge = id === edgeId;
         const lit = touches || isEdge;
-        const base = fs ? (lit ? 0.9 : 0.1) : inMatch ? (usingNow && active === 0 && !lit ? 0.18 : look.lineOpacity) : 0.1;
+        const base = fs ? (lit ? 0.9 : 0.1) : inMatch ? (usingNow && active === 0 && !lit ? 0.18 : look.lineOpacity * (look.node === "riser" ? memoryCrowd() : 1)) : 0.1;
         if (canvasSize) bundle.setResolution(canvasSize.x, canvasSize.y);
         // A new link draws itself from one memory to the other.
         const grow = growOf(id, 1100);
