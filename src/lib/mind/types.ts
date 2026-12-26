@@ -41,6 +41,18 @@ export interface MindEdge {
 export interface MindGraph {
   nodes: MindNode[];
   edges: MindEdge[];
+  /**
+   * Thoughts and replies, each tied to the one memory it drew on (only where
+   * the app recorded which memory that was). Drawn as a point with one line.
+   */
+  traces?: MindTrace[];
+}
+
+export interface MindTrace {
+  id: string;
+  nodeId: string;
+  kind: "thought" | "reply";
+  at: string;
 }
 
 export interface SearchHit {

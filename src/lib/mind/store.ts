@@ -69,6 +69,8 @@ export interface MindStore {
 
   listConversations(): Promise<ConversationSummary[]>;
   getConversation(id: string): Promise<Conversation | null>;
+  /** The messages of the most recently updated conversations. */
+  recentConversationMessages(limit: number): Promise<{ id: string; messages: unknown[] }[]>;
   saveConversation(id: string, title: string, messages: unknown[]): Promise<void>;
   deleteConversation(id: string): Promise<void>;
 
