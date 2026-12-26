@@ -287,7 +287,7 @@ function spec(style: FieldStyle, light: boolean): StyleSpec {
       specks: light ? 18000 : 28000,
       maxFibres: 420,
       maxSpecks: 900,
-      fibresPerMemory: [7, 8],
+      fibresPerMemory: [6, 10],
       specksPerMemory: [6, 12],
       neighbourShare: 0.35,
       alpha: 0.26,
@@ -304,7 +304,7 @@ function spec(style: FieldStyle, light: boolean): StyleSpec {
     specks: light ? 2500 : 4000,
     maxFibres: 440,
     maxSpecks: 150,
-    fibresPerMemory: [7, 8],
+    fibresPerMemory: [6, 10],
     specksPerMemory: [2, 1.5],
     neighbourShare: 0.4,
     alpha: 0.3,
@@ -471,7 +471,8 @@ export function createFibreField(style: FieldStyle, light: boolean, activeColor:
     // short tufts, and only grows into the full form over thousands of
     // memories. growth runs 0 -> 1 from 1 to ~2,000 memories.
     const growth = THREE.MathUtils.clamp(Math.log10(Math.max(1, n)) / Math.log10(2000), 0, 1);
-    const g16 = Math.pow(growth, 1.6);
+    // Slow build-up: the full ball only arrives near a couple of thousand.
+    const g16 = Math.pow(growth, 3);
     const fibreTotal = Math.min(s.fibres, n * (s.fibresPerMemory[0] + s.fibresPerMemory[1] * g16));
     const speckTotal = Math.min(s.specks, n * (s.specksPerMemory[0] + s.specksPerMemory[1] * g16));
     const fibreCount = weight.map((w) => Math.max(n > 0 ? 1 : 0, Math.min(s.maxFibres, Math.round((fibreTotal * w) / total))));
@@ -486,7 +487,7 @@ export function createFibreField(style: FieldStyle, light: boolean, activeColor:
     // like the reference) instead of crossing the whole form.
     // A young mind's tufts stay short, close to their own memory, instead of
     // fanning all the way into the middle.
-    const reach = THREE.MathUtils.clamp(1.12 - Math.log10(Math.max(1, n)) * 0.26, 0.36, 1) * (0.3 + 0.7 * Math.min(1, growth * 1.6));
+    const reach = THREE.MathUtils.clamp(1.12 - Math.log10(Math.max(1, n)) * 0.26, 0.36, 1) * (0.3 + 0.7 * Math.pow(growth, 1.5));
     shared.uReach.value = reach;
     // Real connections are drawn as strings already; in a big mind fewer
     // fibres cross over to neighbours, so the form stays soft.

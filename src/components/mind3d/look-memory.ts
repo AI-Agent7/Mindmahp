@@ -61,12 +61,23 @@ function canvasTexture(size: number, draw: (ctx: CanvasRenderingContext2D, size:
 }
 
 /** A simple visual whose parts all fade together; used by the newer styles. */
+/**
+ * How crowded the map is: glows and pools that add their light together are
+ * dimmed as memories multiply, so a big street map stays a field of single
+ * points and strings instead of burning out into one yellow glow.
+ */
+let crowd = 1;
+export function setMemoryCrowd(count: number) {
+  crowd = Math.min(1, Math.max(0.2, Math.sqrt(25 / Math.max(1, count))));
+}
+export const memoryCrowd = () => crowd;
+
 function simple(
   group: THREE.Group,
   radius: number,
   node: NodeInfo,
   look: Look,
-  parts: { material: THREE.Material & { opacity: number; color?: THREE.Color }; base: number; color?: THREE.Color }[],
+  parts: { material: THREE.Material & { opacity: number; color?: THREE.Color }; base: number; color?: THREE.Color; crowded?: boolean }[],
   extra?: (s: { alpha: number; active: number; time: number; group: THREE.Group }) => void,
 ): MemoryVisual {
   const end = finish(group, radius, node, look, look.lightTheme ? 0x1c1917 : 0xffffff);
@@ -79,7 +90,7 @@ function simple(
     animate({ alpha, active, selected, time }) {
       const pulse = pulseOf(active, time);
       for (const p of parts) {
-        p.material.opacity = Math.min(1, alpha * (p.base + active * 0.3));
+        p.material.opacity = Math.min(1, alpha * (p.base * (p.crowded ? crowd : 1) + active * 0.3));
         if (p.color && p.material.color) p.material.color.copy(p.color).lerp(activeColor, active * (0.6 + pulse * 0.3));
       }
       extra?.({ alpha, active, time, group });
@@ -448,10 +459,10 @@ function riser(node: NodeInfo, radius: number, look: Look): MemoryVisual {
   group.add(foot);
   return simple(group, radius, node, look, [
     { material: coreMaterial, base: 1, color: coreMaterial.color.clone() },
-    { material: glow.material, base: 0.45, color },
-    { material: stemMaterial, base: 0.55, color },
-    { material: footMaterial, base: 0.6 },
-    { material: poolMaterial, base: 0.32, color },
+    { material: glow.material, base: 0.45, color, crowded: true },
+    { material: stemMaterial, base: 0.55, color, crowded: true },
+    { material: footMaterial, base: 0.6, crowded: true },
+    { material: poolMaterial, base: 0.32, color, crowded: true },
   ]);
 }
 
