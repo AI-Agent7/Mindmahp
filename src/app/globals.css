@@ -518,3 +518,9 @@ html, body { overflow-x: clip; }
 .ui-bento .send-btn:not(:disabled) { background: #c6f432; color: #0c0d12; box-shadow: none; }
 .ui-bento .user-bubble { background: #2a2d38; border-radius: 22px 22px 6px 22px; }
 .ui-porthole { color: var(--color-ink-100); }
+.porthole-bar {
+  background: #1b1813;
+  box-shadow: 0 10px 24px -12px rgb(39 35 29 / 0.7);
+  --color-white: #fff; --color-ink-300: #b9b1a3; --color-ink-400: #8d8577; --color-ink-500: #6f685c; --color-ink-600: #4a453d;
+  color: #fff;
+}

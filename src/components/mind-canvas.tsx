@@ -189,6 +189,7 @@ export default function MindCanvas({
   visible = null,
   selectedEdgeId = null,
   onSelectEdge,
+  round = false,
 }: {
   width: number;
   height: number;
@@ -199,7 +200,13 @@ export default function MindCanvas({
   visible?: { nodes: Set<string>; edges: Set<string> } | null;
   selectedEdgeId?: string | null;
   onSelectEdge?: (id: string | null) => void;
+  /** Drawn inside a round window: names stay inside the circle, the frame leaves room for them. */
+  round?: boolean;
 }) {
+  const roundRef = useRef(round);
+  useEffect(() => {
+    roundRef.current = round;
+  }, [round]);
   const look = LOOKS[view] ?? LOOKS.tower;
   const tower = look.layout === "tower";
   const classic = look.id === "tower" || look.id === "globe";
@@ -752,7 +759,19 @@ export default function MindCanvas({
           return { entry, ...c, r: Math.hypot(e.x - c.x, e.y - c.y), dist };
         });
         // The strip across the top holds the map switch and the readout.
-        const placed: { x: number; y: number; w: number; h: number }[] = tower ? [] : [{ x: 0, y: 0, w, h: 40 }, { x: 0, y: 0, w: 110, h: 52 }];
+        const isRound = roundRef.current;
+        const placed: { x: number; y: number; w: number; h: number }[] =
+          tower || isRound ? [] : [{ x: 0, y: 0, w, h: 40 }, { x: 0, y: 0, w: 110, h: 52 }];
+        // In a round window a name must sit wholly inside the circle.
+        const ringR = Math.min(w, h) / 2 - 6;
+        const inRing = (rect: { x: number; y: number; w: number; h: number }) =>
+          !isRound ||
+          [
+            [rect.x, rect.y],
+            [rect.x + rect.w, rect.y],
+            [rect.x, rect.y + rect.h],
+            [rect.x + rect.w, rect.y + rect.h],
+          ].every(([px, py]) => Math.hypot(px - w / 2, py - h / 2) < ringR);
         // The tower's layer names count as taken space, so memory labels move off them.
         const canvasEl = fg.current?.renderer().domElement;
         if (canvasEl && (tower || look.ambient === "streets")) {
@@ -802,9 +821,10 @@ export default function MindCanvas({
           const gap = fieldStyle ? Math.max(4, r.r * 0.5) + 3 : r.r + 5;
           const right = { x: r.x + gap, y: r.y - box.h / 2, w: box.w, h: box.h };
           const left = { x: r.x - gap - box.w, y: r.y - box.h / 2, w: box.w, h: box.h };
-          const fits = (rect: typeof right) => !hitsLabel(rect) && !hitsDisc(rect, r.entry) && rect.x > 2 && rect.x + rect.w < w - 2;
+          const fits = (rect: typeof right) =>
+            !hitsLabel(rect) && !hitsDisc(rect, r.entry) && rect.x > 2 && rect.x + rect.w < w - 2 && inRing(rect);
           let side: 1 | -1 | 0 = fits(right) ? 1 : fits(left) ? -1 : 0;
-          if (side === 0 && r.hot) side = right.x + right.w < w - 2 ? 1 : -1;
+          if (side === 0 && r.hot) side = inRing(right) && right.x + right.w < w - 2 ? 1 : inRing(left) ? -1 : 0;
           r.entry.crowded = side === 0 || r.behind;
           if (side !== 0 && !r.behind) {
             placed.push(side === 1 ? right : left);
@@ -1168,6 +1188,8 @@ export default function MindCanvas({
           const az = Math.atan2(dir.x, dir.z);
           dir.set(Math.sin(az) * Math.cos(look.elevation), Math.sin(look.elevation), Math.cos(az) * Math.cos(look.elevation));
         }
+        // A round window loses its corners: step back a little so the form and its names sit inside the circle.
+        if (roundRef.current) dist *= 1.14;
         const cam = center.clone().addScaledVector(dir, dist);
         g.cameraPosition({ x: cam.x, y: cam.y, z: cam.z }, { x: center.x, y: center.y, z: center.z }, ms);
         return;

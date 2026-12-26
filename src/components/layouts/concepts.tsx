@@ -6,9 +6,9 @@
  * the map next to the chat, but composes the screen differently.
  */
 
-import { Brain, ChevronDown, ChevronUp, Maximize2, MessageCircle, PanelLeft, Settings2, Sparkles, X } from "lucide-react";
+import { Brain, ChevronDown, ChevronUp, Maximize2, MessageCircle, PanelLeft, Play, Settings2, Sparkles, X } from "lucide-react";
 import { useState, type CSSProperties, type ReactNode } from "react";
-import { MapPanel } from "../map-panel";
+import { LookSwitch, MapPanel } from "../map-panel";
 import { MoodBadge } from "../mood-badge";
 import { ThoughtsPanel, ago, useNow, useTicker } from "../thoughts-panel";
 import { ThoughtsSheet, useReadouts, type Slots } from "./parts";
@@ -139,62 +139,84 @@ export function ImmersiveLayout({ slots }: { slots: Slots }) {
 export function PortholeLayout({ slots }: { slots: Slots }) {
   const [mapFull, setMapFull] = useState(false);
   const [thoughts, setThoughts] = useState(false);
+  const [growth, setGrowth] = useState(false);
+  const [playbackEl, setPlaybackEl] = useState<HTMLDivElement | null>(null);
   const ticker = useTicker();
   const now = useNow(30_000);
   const r = useReadouts();
-  const small = slots.keyboardOpen;
+  const typing = slots.keyboardOpen;
   return (
-    <div data-skin="paper" className="ui-porthole relative flex h-dvh flex-col overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:flex-row">
-      {/* The person: window, name, feeling, thought. */}
-      <div className={`relative flex shrink-0 flex-col items-center px-6 transition-all duration-500 md:w-[420px] md:justify-center md:border-r md:border-[rgb(39_35_29/0.12)] ${small ? "flex-row justify-center gap-4 py-2" : "pb-2 pt-2"}`}>
-        <div className="absolute left-2 top-2 md:left-4 md:top-4">
+    <div data-skin="paper" className="ui-porthole relative flex h-dvh flex-col overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:grid md:grid-cols-2">
+      {/* His side: name, the round window onto his mind, his thought. */}
+      <section className="relative flex shrink-0 flex-col items-center md:h-dvh md:justify-center md:border-r md:border-[rgb(39_35_29/0.12)] md:px-8">
+        <header className={`w-full items-center gap-1 px-2 pt-1 md:absolute md:inset-x-0 md:top-0 md:flex md:px-4 md:pt-4 ${typing ? "hidden" : "flex"}`}>
           <RoundButton label="Open chats" onClick={slots.openChats} className="text-ink-300 hover:bg-black/5">
             <PanelLeft className="size-[18px]" />
           </RoundButton>
-        </div>
-        <div className="absolute right-2 top-2 md:right-4 md:top-4">
+          <div className="flex flex-1 items-baseline justify-center gap-2 md:hidden">
+            <h1 className="font-[family-name:var(--font-newsreader)] text-[24px] italic leading-none tracking-tight text-white">{slots.botName}</h1>
+            {r.feeling && <span className="font-mono text-[10px] uppercase tracking-[0.2em]" style={{ color: r.feelingColor ?? undefined }}>{r.feeling}</span>}
+          </div>
+          <span className="hidden flex-1 md:block" />
           <RoundButton label="Customize bot" onClick={slots.openSettings} className="text-ink-300 hover:bg-black/5">
             <Settings2 className="size-[18px]" />
           </RoundButton>
-        </div>
-        <button
-          type="button"
-          aria-label="Step inside his mind"
-          onClick={() => setMapFull(true)}
-          className={`porthole map-screen relative shrink-0 overflow-hidden rounded-full transition-all duration-500 ${small ? "size-[112px]" : "size-[min(42vw,172px)] md:size-[320px]"}`}
+        </header>
+
+        {/* The window. Big: nearly the phone's width, half the computer screen. */}
+        <div
+          className={`porthole-wrap relative mt-1 aspect-square shrink-0 md:mt-0 md:h-auto! md:w-[min(42vw,74vh)]! ${typing ? "mt-2" : "w-[min(92vw,48dvh)]"}`}
+          style={typing ? { height: "52dvh" } : undefined}
         >
-          <div className="pointer-events-none absolute inset-0">
-            <MapPanel layout="mission" chrome="minimal" playback={false} controls={false} empty={false} />
+          <div className="porthole map-screen absolute inset-0 overflow-hidden rounded-full">
+            <MapPanel layout="mission" chrome="minimal" controls={false} empty={false} round playback={growth} playbackTarget={growth ? playbackEl : null} />
+            {r.memories === 0 && (
+              <span className="pointer-events-none absolute inset-0 grid place-items-center px-10 text-center font-mono text-[10px] uppercase leading-relaxed tracking-[0.2em] text-white/45">
+                An empty mind. Talk to me and watch it grow.
+              </span>
+            )}
           </div>
-          {r.memories === 0 && !small && (
-            <span className="absolute inset-0 grid place-items-center px-8 text-center font-mono text-[10px] uppercase leading-relaxed tracking-[0.2em] text-white/45">
-              Empty mind. Talk to me.
-            </span>
-          )}
-        </button>
-        <div className={`flex flex-col ${small ? "items-start" : "mt-3 items-center text-center"}`}>
-          <h1 className={`font-[family-name:var(--font-newsreader)] italic tracking-tight text-white ${small ? "text-2xl" : "text-[26px] leading-none md:text-4xl"}`}>
-            {slots.botName}
-          </h1>
-          {!small && (
-            <p className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.22em] text-ink-400">
-              {r.feeling ? <span style={{ color: r.feelingColor ?? undefined }}>{r.feeling}</span> : "here"} · {fmt(r.memories)} memories · {fmt(r.links)} links
-            </p>
-          )}
+          {/* Controls ride on the rim of the window. */}
+          <div className="absolute inset-x-0 -bottom-4 z-10 flex justify-center">
+            <div className="porthole-bar flex items-center gap-0.5 rounded-full p-1">
+              <LookSwitch layout="mission" className="rounded-full! bg-transparent! [&_button]:rounded-full!" />
+              <button
+                type="button"
+                onClick={() => setGrowth((v) => !v)}
+                aria-pressed={growth}
+                className={`flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition ${growth ? "bg-white/15 text-white" : "text-white/60 hover:text-white"}`}
+              >
+                <Play className="size-3" /> Growth
+              </button>
+              <button type="button" aria-label="Full screen map" onClick={() => setMapFull(true)} className="grid size-7 place-items-center rounded-full text-white/60 hover:text-white">
+                <Maximize2 className="size-3.5" />
+              </button>
+            </div>
+          </div>
         </div>
-        {!small && (
-          <button type="button" onClick={() => setThoughts(true)} className="mt-2 max-w-md text-center md:mt-6">
-            <span className="line-clamp-2 text-[14px] italic leading-snug text-ink-200 md:line-clamp-6 md:text-lg">
-              “{ticker.text}”
-            </span>
-            <span className="mt-1 block font-mono text-[9.5px] uppercase tracking-[0.2em] text-ink-400">
+
+        {/* Growth playback, opened from the rim. */}
+        <div className={`w-full max-w-md px-4 ${growth ? "mt-6" : "hidden"}`}>
+          <div ref={setPlaybackEl} className="porthole-bar rounded-full px-2" />
+        </div>
+
+        <div className={`hidden flex-col items-center md:mt-8 md:flex`}>
+          <h1 className="font-[family-name:var(--font-newsreader)] text-4xl italic leading-none tracking-tight text-white">{slots.botName}</h1>
+          <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.22em] text-ink-400">
+            {r.feeling ? <span style={{ color: r.feelingColor ?? undefined }}>{r.feeling}</span> : "here"} · {fmt(r.memories)} memories · {fmt(r.links)} links
+          </p>
+        </div>
+        {!typing && !growth && (
+          <button type="button" onClick={() => setThoughts(true)} className="mt-6 w-full max-w-lg px-6 text-center md:mt-4">
+            <span className="line-clamp-1 text-[14px] italic leading-snug text-ink-200 md:line-clamp-3 md:text-[17px]">“{ticker.text}”</span>
+            <span className="mt-0.5 block font-mono text-[9px] uppercase tracking-[0.2em] text-ink-400">
               {ticker.live ? "thinking now" : ticker.at !== undefined ? `thought ${ago(ticker.at, now)}` : "his thoughts"} · see all
             </span>
           </button>
         )}
-      </div>
-      <div className="mx-6 h-px shrink-0 bg-[rgb(39_35_29/0.14)] md:hidden" />
-      <main className="min-h-0 flex-1 md:mx-auto md:max-w-3xl">{slots.chat}</main>
+      </section>
+
+      <main className={`min-h-0 flex-1 md:h-dvh ${typing ? "mt-6" : "mt-1"} md:mt-0`}>{slots.chat}</main>
 
       {/* Inside the map: the full screen, with the switch and playback. */}
       {mapFull && (

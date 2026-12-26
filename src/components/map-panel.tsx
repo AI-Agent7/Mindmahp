@@ -1,5 +1,7 @@
 "use client";
 
+import { createPortal } from "react-dom";
+
 import dynamic from "next/dynamic";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Maximize2, Minimize2, Plus, Scan, Search, Sparkles } from "lucide-react";
@@ -68,6 +70,8 @@ export function MapPanel({
   controlsClassName = "right-2 top-2",
   controls = true,
   empty = true,
+  round = false,
+  playbackTarget = null,
 }: {
   layout?: LayoutId;
   /** full: a header with search and tools. minimal: just the map, with a small switch floating on it. */
@@ -81,6 +85,10 @@ export function MapPanel({
   controls?: boolean;
   /** Show the "mindmap is empty" note when there are no memories. */
   empty?: boolean;
+  /** The map sits in a round window. */
+  round?: boolean;
+  /** Draw the growth playback bar in this element instead of on the map. */
+  playbackTarget?: HTMLElement | null;
 }) {
   const { graph, loading, error, selectedId, select, refresh, focus } = useMind();
   const [ref, size] = useSize<HTMLDivElement>();
@@ -188,6 +196,7 @@ export function MapPanel({
             visible={visible}
             selectedEdgeId={edgeId}
             onSelectEdge={setEdgeId}
+            round={round}
           />
         )}
 
@@ -241,7 +250,7 @@ export function MapPanel({
           </div>
         )}
 
-        {graph.nodes.length > 0 && !selectedId && !edgeId && !compact && playback && (
+        {graph.nodes.length > 0 && !selectedId && !edgeId && !compact && playback && !playbackTarget && (
           <div className="pointer-events-none absolute inset-x-2 bottom-[max(0.5rem,env(safe-area-inset-bottom))] mx-auto max-w-xl">
             <Playback steps={steps} step={step} onStep={setStep} />
           </div>
@@ -252,7 +261,9 @@ export function MapPanel({
       </div>
       {/* Above the chat the map is short: the playback bar gets its own slim
           row under the map instead of covering it. */}
-      {graph.nodes.length > 0 && compact && playback && (
+      {graph.nodes.length > 0 && playbackTarget &&
+        createPortal(<Playback steps={steps} step={step} onStep={setStep} compact />, playbackTarget)}
+      {graph.nodes.length > 0 && compact && playback && !playbackTarget && (
         <div className="border-t border-white/5 px-1.5">
           <Playback steps={steps} step={step} onStep={setStep} compact />
         </div>
