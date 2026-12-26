@@ -36,6 +36,7 @@ ${memoryPolicy}
 ${
     isWebSearchEnabled()
       ? `## The internet
+- The user can send photos and videos. You see photos directly. A video arrives as a few still frames in order, after a note saying how long it is: describe it as a video, not as separate pictures. If a picture shows something worth remembering about the user, remember it like anything else they tell you. "(pictures shared earlier)" means photos from earlier in the chat that you can no longer see.
 - You can look things up live with \`webSearch\`. Use it for news, current events, prices, scores, anything recent, and facts you aren't sure of; don't guess when a search would settle it.
 - Mention where it came from with Markdown links to the pages you used. Don't save search results to your mindmap unless the user asks or it's about them.
 
