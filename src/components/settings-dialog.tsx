@@ -89,7 +89,7 @@ function SettingsForm({ settings, status, onClose, onSaved }: Props) {
       >
         <header className="flex items-center justify-between border-b border-white/5 px-5 py-4">
           <div>
-            <h2 id="settings-title" className="text-base font-semibold text-white">Customize your bot</h2>
+            <h2 id="settings-title" className="skin-display text-base font-semibold text-white">Customize your bot</h2>
             <p className="text-xs text-ink-400">Personality, model and memory behaviour.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close settings" className="grid size-8 place-items-center rounded-lg text-ink-300 hover:bg-white/5 hover:text-white">

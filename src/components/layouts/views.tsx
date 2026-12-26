@@ -47,7 +47,7 @@ export function MissionLayout({ slots }: { slots: Slots }) {
         <div
           className={`relative p-2 md:h-auto md:p-3 ${mapFull ? "min-h-0 flex-1" : `shrink-0 ${slots.keyboardOpen ? "h-[30%]" : "h-[46%]"}`}`}
         >
-          <div className="hud-frame relative h-full overflow-hidden rounded-lg">
+          <div className="hud-frame map-screen relative h-full overflow-hidden rounded-lg">
             <MapPanel
               layout="mission"
               chrome="minimal"
@@ -57,7 +57,7 @@ export function MissionLayout({ slots }: { slots: Slots }) {
             />
             {/* Short stacked lines, so it stays clear of the map switch on a phone
                 even with thousands of memories. */}
-            <span className="pointer-events-none absolute left-2.5 top-2.5 flex flex-col gap-px font-mono text-[9px] uppercase leading-tight tracking-[0.16em] text-cyan-200/60">
+            <span className="map-readout pointer-events-none absolute left-2.5 top-2.5 flex flex-col gap-px font-mono text-[9px] uppercase leading-tight tracking-[0.16em] text-cyan-200/60">
               <span>Live</span>
               <span>{r.memories.toLocaleString("en-US")} mem</span>
               <span>{r.links.toLocaleString("en-US")} links</span>

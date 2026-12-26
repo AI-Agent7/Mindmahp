@@ -116,7 +116,7 @@ export function ThoughtCard({ onOpen, lines = 3 }: { onOpen: () => void; lines?:
           <Brain className="size-3.5" />
           {ticker.live && <span className="absolute inset-0 animate-ping rounded-full bg-glow-cyan/30" aria-hidden />}
         </span>
-        <span className="font-semibold uppercase tracking-[0.14em] text-ink-100">
+        <span className="thought-title font-semibold uppercase tracking-[0.14em] text-ink-100">
           {ticker.live ? "Thinking" : "His last thought"}
         </span>
         {!ticker.live && ticker.at !== undefined && <span className="text-ink-300">· {ago(ticker.at, now)}</span>}
@@ -133,7 +133,7 @@ export function ThoughtCard({ onOpen, lines = 3 }: { onOpen: () => void; lines?:
       </span>
       <p
         ref={body}
-        className="mt-1.5 overflow-hidden text-[14px] leading-[1.4] text-ink-50"
+        className="thought-text mt-1.5 overflow-hidden text-[14px] leading-[1.4] text-ink-50"
         style={
           ticker.live
             ? { maxHeight: `${lines * 1.4}em` }

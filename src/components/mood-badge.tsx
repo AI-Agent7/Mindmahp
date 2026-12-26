@@ -48,7 +48,7 @@ export function MoodBadge({ botName }: { botName: string }) {
           aria-hidden
         />
         <span className="flex flex-col leading-none">
-          <span className="text-sm font-semibold tracking-tight text-white">{botName}</span>
+          <span className="skin-name text-sm font-semibold tracking-tight text-white">{botName}</span>
           {mood && (
             <span className="mt-0.5 text-[10.5px] font-medium" style={{ color: color ?? undefined }}>
               {mood.feeling}

@@ -255,7 +255,7 @@ export const Message = memo(function Message({
       <div className="flex flex-col items-end gap-1.5 animate-fade-in">
         {files.length > 0 && <SentMedia files={files} />}
         {text && (
-          <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-gradient-to-br from-glow-violet/25 to-glow-violet/10 px-4 py-2.5 text-[0.95rem] leading-relaxed text-white ring-1 ring-inset ring-glow-violet/25">
+          <div className="user-bubble max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-gradient-to-br from-glow-violet/25 to-glow-violet/10 px-4 py-2.5 text-[0.95rem] leading-relaxed text-white ring-1 ring-inset ring-glow-violet/25">
             {text}
           </div>
         )}

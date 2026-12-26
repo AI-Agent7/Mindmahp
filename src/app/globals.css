@@ -73,7 +73,7 @@ body {
 /* Markdown inside assistant messages */
 .prose-mind { line-height: 1.65; font-size: 0.95rem; overflow-wrap: anywhere; }
 .prose-mind > * + * { margin-top: 0.75em; }
-.prose-mind h1, .prose-mind h2, .prose-mind h3 { font-weight: 600; color: white; margin-top: 1.1em; }
+.prose-mind h1, .prose-mind h2, .prose-mind h3 { font-weight: 600; color: var(--color-white); margin-top: 1.1em; }
 .prose-mind h1 { font-size: 1.25rem; }
 .prose-mind h2 { font-size: 1.1rem; }
 .prose-mind h3 { font-size: 1rem; }
@@ -81,7 +81,7 @@ body {
 .prose-mind ol { list-style: decimal; padding-left: 1.3em; }
 .prose-mind li + li { margin-top: 0.25em; }
 .prose-mind a { color: var(--color-glow-cyan); text-decoration: underline; text-underline-offset: 2px; }
-.prose-mind strong { color: white; font-weight: 600; }
+.prose-mind strong { color: var(--color-white); font-weight: 600; }
 .prose-mind em { color: var(--color-ink-200); }
 .prose-mind code { font-family: var(--font-mono); font-size: 0.85em; background: rgb(255 255 255 / 0.07); padding: 0.1em 0.35em; border-radius: 5px; }
 .prose-mind pre { background: var(--color-ink-950); border: 1px solid rgb(255 255 255 / 0.07); border-radius: 12px; padding: 0.9em 1em; overflow-x: auto; }
@@ -307,3 +307,151 @@ html, body { overflow-x: clip; }
   text-shadow: 0 0 3px #f6f1e7, 0 0 6px #f6f1e7;
 }
 .mind-label[data-style="ink"][data-on="1"] { color: #b91c1c; font-weight: 600; }
+
+/* ══ Site looks ════════════════════════════════════════════════════════════
+   Chosen with ?skin=<name> (see layout.tsx). Each one re-points the colour,
+   lettering and corner tokens the whole app is built from, then restyles the
+   few signature surfaces. The map screen keeps its dark instrument tokens in
+   every look (.map-screen), since the maps are drawn on black. */
+
+.skin-display, .skin-name { font-family: var(--font-display, var(--font-sans)); }
+
+/* ── Graphite: an editorial, gallery-catalogue dark. Warm greys, a serif for
+   names and titles, champagne as the only colour, hairlines, no glow. ── */
+[data-skin="graphite"] {
+  --font-display: var(--font-instrument), ui-serif, Georgia, serif;
+  --color-ink-950: #0b0b0c; --color-ink-900: #111112; --color-ink-850: #161617; --color-ink-800: #1c1c1e;
+  --color-ink-700: #262628; --color-ink-600: #343437; --color-ink-500: #4b4b50; --color-ink-400: #7a7a80;
+  --color-ink-300: #a5a5aa; --color-ink-200: #cbcbcf; --color-ink-100: #ececec; --color-ink-50: #f5f4f1;
+  --color-white: #f6f3ec;
+  --color-glow-violet: #d8bd84;
+  --color-glow-cyan: #e9dcc0;
+  --color-cyan-200: #d9d2c4; --color-cyan-300: #bfb6a5; --color-cyan-400: #8f8778;
+  --radius-lg: 6px; --radius-xl: 9px; --radius-2xl: 14px;
+}
+[data-skin="graphite"] .app-backdrop,
+[data-skin="graphite"] .theme-mission,
+[data-skin="graphite"] body { background: #0b0b0c; }
+[data-skin="graphite"] .panel { background: #131314; border-color: rgb(255 255 255 / 0.07); backdrop-filter: none; }
+[data-skin="graphite"] .orb {
+  background: radial-gradient(circle at 32% 28%, #fff7e6, #d8bd84 45%, #6d5a35 100%);
+  box-shadow: none;
+}
+[data-skin="graphite"] .hud-frame { background: #0f0f10; border-color: rgb(255 255 255 / 0.08); box-shadow: none; }
+[data-skin="graphite"] .hud-frame::before, [data-skin="graphite"] .hud-frame::after { display: none; }
+[data-skin="graphite"] .thought-card, [data-skin="graphite"] .thought-card.is-live {
+  background: #141415; border: 1px solid rgb(255 255 255 / 0.07); border-left: 2px solid var(--color-glow-violet); box-shadow: none;
+}
+[data-skin="graphite"] .thought-title { font-family: var(--font-display); font-size: 15px; font-weight: 400; font-style: italic; letter-spacing: 0; text-transform: none; }
+[data-skin="graphite"] .skin-name { font-size: 19px; font-weight: 400; letter-spacing: 0; }
+[data-skin="graphite"] .skin-display { font-weight: 400; letter-spacing: -0.01em; font-size: 2rem; }
+[data-skin="graphite"] #settings-title { font-size: 1.35rem; }
+[data-skin="graphite"] .user-bubble { background: #1f1f21; box-shadow: none; --tw-ring-color: transparent; color: var(--color-ink-50); }
+[data-skin="graphite"] .send-btn:not(:disabled) { background: var(--color-glow-violet); box-shadow: none; color: #17140d; }
+[data-skin="graphite"] .composer { background: #151516; box-shadow: none; }
+[data-skin="graphite"] header { border-color: rgb(216 189 132 / 0.22) !important; }
+/* Gallery catalogue: his thoughts set in the serif, your words as a quiet
+   outlined note, roomy replies. */
+[data-skin="graphite"] .thought-text { font-family: var(--font-display); font-size: 19px; line-height: 1.25; color: var(--color-ink-50); }
+[data-skin="graphite"] .user-bubble { background: transparent; border: 1px solid rgb(216 189 132 / 0.35); border-radius: 14px 14px 3px 14px; }
+[data-skin="graphite"] .prose-mind { font-size: 1rem; line-height: 1.7; color: var(--color-ink-100); }
+[data-skin="graphite"] .prose-mind strong { color: var(--color-glow-cyan); font-weight: 500; }
+[data-skin="graphite"] .prose-mind em { font-family: var(--font-display); font-size: 1.15em; }
+[data-skin="graphite"] .theme-mission > header { height: 3.5rem; }
+
+/* ── Paper: a calm journal. Warm paper, ink-black serif, a vermilion accent,
+   ruled lines and nearly square corners; the map sits in it like a print. ── */
+[data-skin="paper"] {
+  color-scheme: light;
+  --font-sans: var(--font-newsreader), ui-serif, Georgia, serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+  --font-display: var(--font-newsreader), ui-serif, Georgia, serif;
+  --color-ink-950: #f3eee4; --color-ink-900: #eee8dc; --color-ink-850: #e8e1d3; --color-ink-800: #e1d9c9;
+  --color-ink-700: #d3c8b4; --color-ink-600: #bcae95; --color-ink-500: #9b8d75; --color-ink-400: #776c5a;
+  --color-ink-300: #574f42; --color-ink-200: #3d372e; --color-ink-100: #27231d; --color-ink-50: #1d1a15;
+  --color-white: #1b1813;
+  --color-black: #2a241c;
+  --color-glow-violet: #b3401f;
+  --color-glow-cyan: #2e5b4e;
+  --color-cyan-200: #6b604f; --color-cyan-300: #6b604f; --color-cyan-400: #9b8d75;
+  --color-rose-300: #a3271b;
+  --radius-lg: 2px; --radius-xl: 3px; --radius-2xl: 4px;
+}
+[data-skin="paper"] body,
+[data-skin="paper"] .app-backdrop,
+[data-skin="paper"] .theme-mission {
+  background:
+    radial-gradient(1200px 700px at 50% 0%, rgb(255 255 255 / 0.55), transparent 70%),
+    #f3eee4;
+}
+[data-skin="paper"] .panel { background: #faf7f1; border-color: rgb(39 35 29 / 0.14); backdrop-filter: none; box-shadow: 0 1px 0 rgb(39 35 29 / 0.04); }
+[data-skin="paper"] .orb { background: radial-gradient(circle at 35% 30%, #e7a48c, #b3401f 55%, #6b2210 100%); box-shadow: none; }
+[data-skin="paper"] .hud-frame { background: #faf7f1; border-color: rgb(39 35 29 / 0.18); box-shadow: none; }
+[data-skin="paper"] .hud-frame::before, [data-skin="paper"] .hud-frame::after { border-color: #27231d; }
+[data-skin="paper"] .thought-card, [data-skin="paper"] .thought-card.is-live {
+  background: transparent; border: 0; border-top: 1px solid rgb(39 35 29 / 0.25); border-bottom: 1px solid rgb(39 35 29 / 0.25); box-shadow: none;
+}
+[data-skin="paper"] .thought-text { font-style: italic; font-size: 16px; line-height: 1.4; }
+[data-skin="paper"] .thought-title { font-family: var(--font-mono); font-weight: 500; font-size: 10px; letter-spacing: 0.18em; }
+[data-skin="paper"] .skin-name { font-size: 19px; font-weight: 500; font-style: italic; letter-spacing: -0.01em; }
+[data-skin="paper"] .skin-display { font-weight: 400; font-style: italic; font-size: 2.1rem; letter-spacing: -0.02em; }
+[data-skin="paper"] .user-bubble { background: #e6dfd1; --tw-ring-color: transparent; color: #1b1813; font-size: 1.02rem; }
+[data-skin="paper"] .prose-mind { font-size: 1.06rem; line-height: 1.6; }
+[data-skin="paper"] .send-btn:not(:disabled) { background: #b3401f; color: #fbf7ef; box-shadow: none; }
+[data-skin="paper"] .composer { background: #fbf8f2; box-shadow: 0 6px 20px -14px rgb(39 35 29 / 0.5); }
+[data-skin="paper"] header { border-color: rgb(39 35 29 / 0.14) !important; }
+[data-skin="paper"] .scroll-thin { scrollbar-color: #c9bda6 transparent; }
+
+/* ── Signal: a precise technical instrument. Pure black, mono labels, square
+   corners, a single acid-lime signal colour, a faint measuring grid. ── */
+[data-skin="signal"] {
+  --font-sans: var(--font-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+  --font-display: var(--font-jetbrains), ui-monospace, monospace;
+  --color-ink-950: #000000; --color-ink-900: #060606; --color-ink-850: #0b0b0b; --color-ink-800: #111111;
+  --color-ink-700: #1b1b1b; --color-ink-600: #282828; --color-ink-500: #3f3f3f; --color-ink-400: #6e6e6e;
+  --color-ink-300: #9c9c9c; --color-ink-200: #cacaca; --color-ink-100: #eeeeee; --color-ink-50: #ffffff;
+  --color-glow-violet: #d2ff3c;
+  --color-glow-cyan: #ff6a2b;
+  --color-cyan-200: #d2ff3c; --color-cyan-300: #b5dc33; --color-cyan-400: #5d7019;
+  --radius-lg: 0px; --radius-xl: 0px; --radius-2xl: 0px; --radius-md: 0px;
+}
+[data-skin="signal"] body,
+[data-skin="signal"] .app-backdrop,
+[data-skin="signal"] .theme-mission {
+  background:
+    linear-gradient(rgb(255 255 255 / 0.028) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, rgb(255 255 255 / 0.028) 1px, transparent 1px) 0 0 / 24px 24px,
+    #000;
+}
+[data-skin="signal"] .panel { background: #050505; border-color: #262626; backdrop-filter: none; }
+[data-skin="signal"] .orb { background: #d2ff3c; box-shadow: 0 0 0 3px rgb(210 255 60 / 0.15); border-radius: 0 !important; }
+[data-skin="signal"] .hud-frame { background: #030303; border-color: #262626; box-shadow: none; }
+[data-skin="signal"] .hud-frame::before, [data-skin="signal"] .hud-frame::after { border-color: #d2ff3c; width: 8px; height: 8px; }
+[data-skin="signal"] .thought-card, [data-skin="signal"] .thought-card.is-live { background: #050505; border: 1px solid #262626; box-shadow: none; }
+[data-skin="signal"] .thought-card.is-live { border-color: #ff6a2b; }
+[data-skin="signal"] .thought-title { font-family: var(--font-mono); font-weight: 500; font-size: 10px; letter-spacing: 0.2em; color: #d2ff3c; }
+[data-skin="signal"] .skin-name { font-size: 13px; font-weight: 600; letter-spacing: 0.22em; text-transform: uppercase; }
+[data-skin="signal"] .skin-display { font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; font-size: 1.6rem; }
+[data-skin="signal"] #settings-title { font-size: 0.85rem; letter-spacing: 0.2em; }
+[data-skin="signal"] .user-bubble { background: #111; --tw-ring-color: #2c2c2c; border-left: 2px solid #d2ff3c; }
+[data-skin="signal"] .send-btn:not(:disabled) { background: #d2ff3c; color: #000; box-shadow: none; }
+[data-skin="signal"] .composer { background: #060606; box-shadow: none; }
+[data-skin="signal"] .composer:focus-within { border-color: #d2ff3c; }
+[data-skin="signal"] header { border-color: #1f1f1f !important; }
+
+/* The map screen keeps the original dark instrument colours in every look. */
+[data-skin] .map-screen {
+  --color-ink-950: #07080c; --color-ink-900: #0b0d14; --color-ink-850: #10131c; --color-ink-800: #151925;
+  --color-ink-700: #1e2333; --color-ink-600: #2a3045; --color-ink-500: #3b425c; --color-ink-400: #5e6785;
+  --color-ink-300: #8b93b0; --color-ink-200: #b9bfd6; --color-ink-100: #e3e6f2;
+  --color-white: #ffffff; --color-black: #000000;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --radius-lg: 0.5rem; --radius-xl: 0.75rem; --radius-2xl: 1rem; --radius-md: 0.375rem;
+  font-family: var(--font-sans);
+  color-scheme: dark;
+  color: #e3e6f2;
+}
+[data-skin="paper"] .map-screen { background: #0a0a0b; border-color: #27231d; }
+[data-skin="paper"] .map-readout { color: rgb(240 235 225 / 0.65); }

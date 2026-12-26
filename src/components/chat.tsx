@@ -248,7 +248,7 @@ export function Chat({
           <div className="mx-auto flex h-full max-w-2xl flex-col justify-center px-5 py-10">
             <div className="animate-fade-in">
               <div className="mb-5 size-12 rounded-full orb" aria-hidden />
-              <h1 className="text-2xl font-semibold tracking-tight text-white">
+              <h1 className="skin-display text-2xl font-semibold tracking-tight text-white">
                 Hi, I&apos;m {botName}.
               </h1>
               <p className="mt-2 max-w-md text-ink-300">
@@ -323,7 +323,7 @@ export function Chat({
             e.preventDefault();
             submit();
           }}
-          className="panel mx-auto flex max-w-3xl flex-wrap items-end gap-1.5 rounded-2xl p-2 shadow-xl shadow-black/30 transition focus-within:border-glow-violet/40"
+          className="panel composer mx-auto flex max-w-3xl flex-wrap items-end gap-1.5 rounded-2xl p-2 shadow-xl shadow-black/30 transition focus-within:border-glow-violet/40"
         >
           {(attachments.length > 0 || preparing > 0) && (
             <div className="flex w-full gap-2 overflow-x-auto px-1 pb-1 pt-1">
@@ -428,7 +428,7 @@ export function Chat({
               type="submit"
               disabled={(!input.trim() && attachments.length === 0) || preparing > 0}
               aria-label="Send message"
-              className="grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-glow-violet to-glow-cyan text-ink-950 shadow-lg shadow-glow-violet/20 transition hover:brightness-110 disabled:from-ink-600 disabled:to-ink-600 disabled:text-ink-400 disabled:shadow-none"
+              className="send-btn grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-glow-violet to-glow-cyan text-ink-950 shadow-lg shadow-glow-violet/20 transition hover:brightness-110 disabled:from-ink-600 disabled:to-ink-600 disabled:text-ink-400 disabled:shadow-none"
             >
               <ArrowUp className="size-4" strokeWidth={2.5} />
             </button>
