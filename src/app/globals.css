@@ -455,3 +455,66 @@ html, body { overflow-x: clip; }
 }
 [data-skin="paper"] .map-screen { background: #0a0a0b; border-color: #27231d; }
 [data-skin="paper"] .map-readout { color: rgb(240 235 225 / 0.65); }
+
+/* ══ Redesign concepts (?ui=immersive | porthole | bento), for review only ══ */
+
+/* 1 · Immersive: frosted glass floating on the mind. */
+.glass {
+  background: rgb(18 20 26 / 0.42);
+  border: 1px solid rgb(255 255 255 / 0.12);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 8px 30px -12px rgb(0 0 0 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.08);
+}
+.glass-sheet {
+  background: linear-gradient(180deg, rgb(20 22 28 / 0.86), rgb(8 9 12 / 0.94));
+  border: 1px solid rgb(255 255 255 / 0.1);
+  backdrop-filter: blur(28px) saturate(1.5);
+  -webkit-backdrop-filter: blur(28px) saturate(1.5);
+  box-shadow: 0 -20px 60px -20px rgb(0 0 0 / 0.8), inset 0 1px 0 rgb(255 255 255 / 0.1);
+}
+.subtitle { text-shadow: 0 1px 2px rgb(0 0 0 / 0.9), 0 0 24px rgb(0 0 0 / 0.8); }
+.ui-immersive .composer { background: rgb(255 255 255 / 0.08); border-color: rgb(255 255 255 / 0.12); border-radius: 26px; }
+.ui-immersive .user-bubble { background: rgb(255 255 255 / 0.14); border-radius: 20px 20px 6px 20px; }
+
+/* 2 · Porthole: paper, a round window, a serif voice. */
+.ui-porthole { --radius-lg: 14px; --radius-xl: 18px; --radius-2xl: 24px; }
+.ui-porthole, .ui-porthole body { background: #f3eee4; }
+.porthole {
+  background: #050506;
+  box-shadow:
+    0 0 0 6px #f3eee4,
+    0 0 0 7px rgb(39 35 29 / 0.22),
+    0 24px 50px -18px rgb(39 35 29 / 0.55),
+    inset 0 0 40px rgb(0 0 0 / 0.9);
+}
+.porthole::after {
+  content: ""; position: absolute; inset: 0; border-radius: 9999px; pointer-events: none;
+  background: radial-gradient(circle at 32% 24%, rgb(255 255 255 / 0.16), transparent 42%);
+}
+.ui-porthole .composer { border-radius: 9999px; background: #fbf8f2; }
+.ui-porthole .user-bubble { border-radius: 18px 18px 4px 18px; }
+
+/* 3 · Bento: big rounded tiles, heavy sans type, one bright accent. */
+[data-skin="bento"] {
+  --font-sans: var(--font-grotesk), ui-sans-serif, system-ui, sans-serif;
+  --color-ink-950: #0c0d12; --color-ink-900: #13141b; --color-ink-850: #181a22; --color-ink-800: #1e2029;
+  --color-ink-700: #2a2d38; --color-ink-600: #3a3e4c;
+  --color-glow-violet: #c6f432;
+  --radius-lg: 16px; --radius-xl: 20px; --radius-2xl: 26px;
+  background: #07080b;
+  font-family: var(--font-sans);
+}
+.tile {
+  background: #15161d;
+  border-radius: 28px;
+  border: 1px solid rgb(255 255 255 / 0.05);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
+}
+.tile.map-screen { background: #000; }
+.tile-soft { background: #15161d; border: 1px solid rgb(255 255 255 / 0.06); }
+.tile-accent { background: #c6f432; border: 0; }
+.ui-bento .composer { border-radius: 9999px; background: #1e2029; border-color: transparent; }
+.ui-bento .send-btn:not(:disabled) { background: #c6f432; color: #0c0d12; box-shadow: none; }
+.ui-bento .user-bubble { background: #2a2d38; border-radius: 22px 22px 6px 22px; }
+.ui-porthole { color: var(--color-ink-100); }

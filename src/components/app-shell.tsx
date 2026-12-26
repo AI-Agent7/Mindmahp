@@ -1,7 +1,7 @@
 "use client";
 
 import { generateId } from "ai";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { MessageSquarePlus, Trash2, X } from "lucide-react";
 import type { MindUIMessage } from "@/lib/ai/agent";
 import { api } from "@/lib/client/api";
@@ -13,6 +13,17 @@ import { SettingsDialog } from "./settings-dialog";
 import { ThoughtsProvider } from "./thoughts-provider";
 import { type Slots } from "./layouts/parts";
 import { MissionLayout } from "./layouts/views";
+import { BentoLayout, ImmersiveLayout, PortholeLayout } from "./layouts/concepts";
+
+/** Review-only: ?ui=immersive | porthole | bento shows a redesign concept. */
+const CONCEPTS = { immersive: ImmersiveLayout, porthole: PortholeLayout, bento: BentoLayout } as const;
+function useConcept() {
+  return useSyncExternalStore(
+    () => () => undefined,
+    () => new URLSearchParams(window.location.search).get("ui") as keyof typeof CONCEPTS | null,
+    () => null,
+  );
+}
 
 
 function writeConversationId(id: string) {
@@ -35,7 +46,9 @@ function useKeyboardOpen() {
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
-    const update = () => setOpen(vv.height < window.innerHeight * 0.75 && window.innerWidth < 768);
+    // ?kb (review pictures only) acts as if the keyboard were up.
+    const forced = new URLSearchParams(window.location.search).has("kb");
+    const update = () => setOpen(forced || (vv.height < window.innerHeight * 0.75 && window.innerWidth < 768));
     vv.addEventListener("resize", update);
     update();
     return () => vv.removeEventListener("resize", update);
@@ -184,6 +197,8 @@ function Shell({
   );
 
 
+  const conceptId = useConcept();
+  const Concept = conceptId ? CONCEPTS[conceptId] : undefined;
   const slots: Slots = {
     chat,
     sidebar,
@@ -195,7 +210,7 @@ function Shell({
 
   return (
     <>
-      <MissionLayout slots={slots} />
+      {Concept ? <Concept slots={slots} /> : <MissionLayout slots={slots} />}
 
       {mobileSidebar && (
         <div className="theme-dark fixed inset-0 z-40" onClick={() => setMobileSidebar(false)}>

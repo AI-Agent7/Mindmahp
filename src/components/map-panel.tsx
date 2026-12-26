@@ -66,6 +66,8 @@ export function MapPanel({
   onToggleExpanded,
   playback = true,
   controlsClassName = "right-2 top-2",
+  controls = true,
+  empty = true,
 }: {
   layout?: LayoutId;
   /** full: a header with search and tools. minimal: just the map, with a small switch floating on it. */
@@ -75,6 +77,10 @@ export function MapPanel({
   playback?: boolean;
   /** Where the floating switch sits in minimal chrome. */
   controlsClassName?: string;
+  /** Minimal chrome: show the floating map switch (off for a tiny porthole). */
+  controls?: boolean;
+  /** Show the "mindmap is empty" note when there are no memories. */
+  empty?: boolean;
 }) {
   const { graph, loading, error, selectedId, select, refresh, focus } = useMind();
   const [ref, size] = useSize<HTMLDivElement>();
@@ -185,7 +191,7 @@ export function MapPanel({
           />
         )}
 
-        {!loading && graph.nodes.length === 0 && !error && (
+        {!loading && graph.nodes.length === 0 && !error && empty && (
           <div className="pointer-events-none absolute inset-x-0 bottom-14 grid place-items-center p-6 text-center">
             <div className="max-w-xs animate-fade-in rounded-xl bg-ink-950/55 px-4 py-3 backdrop-blur-sm">
               <p className="text-sm font-medium text-white">The mindmap is empty</p>
@@ -201,7 +207,7 @@ export function MapPanel({
           </div>
         )}
 
-        {minimal && (
+        {minimal && controls && (
           <div className={`absolute z-10 flex items-center gap-1 ${controlsClassName}`}>
             <LookSwitch layout={layout} className="bg-ink-950/60 backdrop-blur" />
             <IconButton label="Fit to screen" onClick={() => setFitNonce(Date.now())} className="bg-ink-950/60 backdrop-blur">
