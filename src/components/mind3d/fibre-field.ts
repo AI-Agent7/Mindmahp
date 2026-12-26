@@ -267,6 +267,9 @@ interface StyleSpec {
   specks: number;
   maxFibres: number;
   maxSpecks: number;
+  /** Average fibres / specks per memory: [young mind, extra when fully grown]. */
+  fibresPerMemory: [number, number];
+  specksPerMemory: [number, number];
   neighbourShare: number;
   alpha: number;
   blending: THREE.Blending;
@@ -284,6 +287,8 @@ function spec(style: FieldStyle, light: boolean): StyleSpec {
       specks: light ? 18000 : 28000,
       maxFibres: 420,
       maxSpecks: 900,
+      fibresPerMemory: [7, 8],
+      specksPerMemory: [6, 12],
       neighbourShare: 0.35,
       alpha: 0.26,
       blending: THREE.NormalBlending,
@@ -299,6 +304,8 @@ function spec(style: FieldStyle, light: boolean): StyleSpec {
     specks: light ? 2500 : 4000,
     maxFibres: 440,
     maxSpecks: 150,
+    fibresPerMemory: [7, 8],
+    specksPerMemory: [2, 1.5],
     neighbourShare: 0.4,
     alpha: 0.3,
     blending: THREE.NormalBlending,
@@ -460,8 +467,15 @@ export function createFibreField(style: FieldStyle, light: boolean, activeColor:
     // Share the budgets out by how much each memory matters.
     const weight = nodes.slice(0, n).map((m) => (0.6 + m.importance * 0.35) * (1 + 0.35 * Math.min(m.degree, 12)));
     const total = weight.reduce((a, b) => a + b, 0) || 1;
-    const fibreCount = weight.map((w) => Math.max(n > 0 ? 2 : 0, Math.min(s.maxFibres, Math.floor((s.fibres * w) / total))));
-    const speckCount = weight.map((w) => Math.min(s.maxSpecks, Math.floor((s.specks * w) / total)));
+    // Density is earned: a young mind (a few memories) is a sparse sketch of
+    // short tufts, and only grows into the full form over thousands of
+    // memories. growth runs 0 -> 1 from 1 to ~2,000 memories.
+    const growth = THREE.MathUtils.clamp(Math.log10(Math.max(1, n)) / Math.log10(2000), 0, 1);
+    const g16 = Math.pow(growth, 1.6);
+    const fibreTotal = Math.min(s.fibres, n * (s.fibresPerMemory[0] + s.fibresPerMemory[1] * g16));
+    const speckTotal = Math.min(s.specks, n * (s.specksPerMemory[0] + s.specksPerMemory[1] * g16));
+    const fibreCount = weight.map((w) => Math.max(n > 0 ? 1 : 0, Math.min(s.maxFibres, Math.round((fibreTotal * w) / total))));
+    const speckCount = weight.map((w) => Math.min(s.maxSpecks, Math.round((speckTotal * w) / total)));
 
     // Fibre opacity falls as fibres pile up, so the body reads as a soft,
     // dense form rather than a white blob.
@@ -470,7 +484,9 @@ export function createFibreField(style: FieldStyle, light: boolean, activeColor:
 
     // In a big mind each fan stays near its own peak (a dense skin of fans,
     // like the reference) instead of crossing the whole form.
-    const reach = THREE.MathUtils.clamp(1.12 - Math.log10(Math.max(1, n)) * 0.26, 0.36, 1);
+    // A young mind's tufts stay short, close to their own memory, instead of
+    // fanning all the way into the middle.
+    const reach = THREE.MathUtils.clamp(1.12 - Math.log10(Math.max(1, n)) * 0.26, 0.36, 1) * (0.3 + 0.7 * Math.min(1, growth * 1.6));
     shared.uReach.value = reach;
     // Real connections are drawn as strings already; in a big mind fewer
     // fibres cross over to neighbours, so the form stays soft.
@@ -478,7 +494,7 @@ export function createFibreField(style: FieldStyle, light: boolean, activeColor:
     // Strings fade as they multiply, so one string per connection still
     // reads as a fine web rather than white scribble.
     const edgeCount = Math.min(edges.length, FIELD_MAX_EDGES);
-    eUniforms.uAlpha.value = s.edgeAlpha * THREE.MathUtils.clamp(Math.pow(30 / Math.max(30, edgeCount), 0.6), 0.05, 1);
+    eUniforms.uAlpha.value = s.edgeAlpha * 0.8 * THREE.MathUtils.clamp(Math.pow(30 / Math.max(30, edgeCount), 0.6), 0.05, 1);
 
     const ref = fRef.array as Float32Array;
     const seed = fSeed.array as Float32Array;
