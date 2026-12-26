@@ -1122,7 +1122,9 @@ export default function MindCanvas({
         // How big memories are drawn compared with their simulated size.
         const drawn =
           THREE.MathUtils.clamp(2.1 - fullCountRef.current / 40, 1.2, 2) * (look.nodeScale ?? 1) * (look.node === "heat" ? 1.9 : 0.6);
-        let radius = look.layout === "core" && look.ambient === "ring" ? coreRadius(fullCountRef.current) * 2.75 : 20;
+        let radius = look.layout === "core" && look.ambient === "ring" ? coreRadius(fullCountRef.current) * 2.75 : look.layout === "street"
+              ? 110 // a young street map stays small on its city floor instead of one giant ball
+              : 20;
         for (const n of pts) {
           // Thread tufts reach well past the memory itself; keep most of them in frame.
           const reach = look.node === "tuft" ? 4 : fieldStyle ? 1.2 : 1.6;
