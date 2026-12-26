@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { useMind } from "./mind-provider";
 import { api, type ServerStatus } from "@/lib/client/api";
 import type { Settings } from "@/lib/mind/types";
 
@@ -192,6 +193,8 @@ function SettingsForm({ settings, status, onClose, onSaved }: Props) {
               </p>
             </div>
           )}
+          <ClearMemories />
+
           {error && <p className="rounded-md bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{error}</p>}
         </div>
 
@@ -205,5 +208,89 @@ function SettingsForm({ settings, status, onClose, onSaved }: Props) {
         </footer>
       </form>
     </div>
+  );
+}
+
+/**
+ * Clears the mind map: every memory and connection. A private copy is kept
+ * on the server first; thoughts, journal, moods, chats and these settings
+ * stay. Two taps, so it can't happen by accident.
+ */
+function ClearMemories() {
+  const { graph, refresh } = useMind();
+  const [step, setStep] = useState<"idle" | "confirm" | "working" | "done">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const [cleared, setCleared] = useState<{ memories: number; links: number } | null>(null);
+  const memories = graph.nodes.length;
+  const links = graph.edges.length;
+
+  async function clear() {
+    setStep("working");
+    setError(null);
+    try {
+      const r = await api.resetMemories();
+      setCleared(r);
+      setStep("done");
+      await refresh();
+    } catch (err) {
+      setError((err as Error).message);
+      setStep("confirm");
+    }
+  }
+
+  const plural = (n: number, w: string) =>
+    `${n.toLocaleString("en-US")} ${n === 1 ? w : w === "memory" ? "memories" : `${w}s`}`;
+
+  return (
+    <section className="rounded-lg border border-rose-400/15 bg-rose-500/[0.04] px-3.5 py-3">
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <span className="block text-sm text-white">Clear memories</span>
+          <span className="block text-xs leading-relaxed text-ink-400">
+            {step === "done" && cleared
+              ? `Cleared ${plural(cleared.memories, "memory")} and ${plural(cleared.links, "link")}. The map starts fresh.`
+              : "Empties the mind map so it grows again from new chats. His thoughts, journal, moods, chats and personality stay. A private copy is kept."}
+          </span>
+        </div>
+        {step === "idle" && (
+          <button
+            type="button"
+            onClick={(e) => {
+              setStep("confirm");
+              const box = e.currentTarget.closest("section");
+              setTimeout(() => box?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 50);
+            }}
+            disabled={memories === 0 && links === 0}
+            className="h-8 shrink-0 rounded-lg border border-rose-400/30 px-3 text-xs font-medium text-rose-200 hover:bg-rose-500/10 disabled:opacity-40"
+          >
+            {memories === 0 && links === 0 ? "Already empty" : "Clear"}
+          </button>
+        )}
+      </div>
+      {(step === "confirm" || step === "working") && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-rose-400/10 pt-3">
+          <span className="w-full text-xs text-rose-100">
+            Clear {plural(memories, "memory")} and {plural(links, "link")}?
+          </span>
+          <button
+            type="button"
+            onClick={() => setStep("idle")}
+            disabled={step === "working"}
+            className="ml-auto h-8 rounded-lg px-3 text-xs text-ink-300 hover:bg-white/5"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={clear}
+            disabled={step === "working"}
+            className="h-8 rounded-lg bg-rose-500 px-3 text-xs font-semibold text-white hover:brightness-110 disabled:opacity-60"
+          >
+            {step === "working" ? "Clearing…" : "Yes, clear them"}
+          </button>
+        </div>
+      )}
+      {error && <p className="mt-2 text-xs text-rose-300">{error}</p>}
+    </section>
   );
 }

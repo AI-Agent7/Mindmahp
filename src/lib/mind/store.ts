@@ -47,6 +47,11 @@ export interface MindStore {
     embedding?: number[] | null,
   ): Promise<MindNode>;
   deleteNode(id: string): Promise<void>;
+  /**
+   * Clears every memory and connection, after keeping a private copy.
+   * Thoughts, moods, chats and settings are untouched.
+   */
+  resetMemories(): Promise<{ memories: number; links: number }>;
   /** Nodes within `depth` hops of `id`, plus the edges between them. */
   getNeighborhood(id: string, depth: number): Promise<MindGraph>;
 

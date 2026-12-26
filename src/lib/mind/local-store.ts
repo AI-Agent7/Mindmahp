@@ -184,6 +184,19 @@ export class LocalStore implements MindStore {
     });
   }
 
+  resetMemories() {
+    return this.mutate(async (d) => {
+      const result = { memories: d.nodes.length, links: d.edges.length };
+      // Keep a copy next to the data file before clearing.
+      const dir = path.join(path.dirname(this.file), "memory-resets");
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}.json`), JSON.stringify({ nodes: d.nodes, edges: d.edges }));
+      d.nodes = [];
+      d.edges = [];
+      return result;
+    });
+  }
+
   getNeighborhood(id: string, depth: number) {
     return this.read((d) => {
       const ids = new Set([id]);

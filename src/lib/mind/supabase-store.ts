@@ -166,6 +166,15 @@ export class SupabaseStore implements MindStore {
     if (!data?.length) throw new NotFoundError("Node");
   }
 
+  async resetMemories() {
+    // One transaction in the database: copy to private.memory_resets, then clear.
+    const { data, error } = await this.db.rpc("reset_memories");
+    if (error?.code === "PGRST202") throw new Error("Clearing isn't set up in the database yet. Try again in a few minutes.");
+    if (error) fail(error);
+    const r = data as { memories: number; links: number };
+    return { memories: r.memories, links: r.links };
+  }
+
   async getNeighborhood(id: string, depth: number): Promise<MindGraph> {
     const ids = new Set([id]);
     let frontier = [id];
